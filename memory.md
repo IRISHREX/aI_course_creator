@@ -31,3 +31,13 @@
   2. Passed `style: genStyle` from `CourseEdit.tsx` to `generate-lesson` in `client.ts`.
   3. Bypassed the 9-section expansion template and 8-block minimum when `style === "pdf_verbatim"`, instructing the AI to stay strictly minimal/faithful to the source PDF and stripping any invented `image`, `chart`, `flowchart`, or `timeline` blocks.
   4. Built locally and pushed to `origin/production`.
+
+## 4. Highlight Callouts & Chart Polish (`BlockRenderer.tsx`)
+- **Title**: Remove "Key point." Prefix/TTS, Multi-Color Callouts & Graph Styling Polish
+- **Requester**: IRISHREX
+- **Steps**:
+  1. Pulled latest `production` branch.
+  2. Removed `"Key point. "` prefix from `blockToText` and `BlockRenderer` highlight blocks so TTS and UI no longer say/show "Key point.".
+  3. Added deterministic multi-color accent themes (sky, emerald, violet, amber, rose) for highlight blocks while preserving word-click karaoke offsets.
+  4. Polished Bar, Line, and Pie/Donut charts in `BlockRenderer.tsx` (rounded bars, clean grid/axes, custom tooltips, proper padding).
+  5. Verified local TypeScript + Vite build and pushed to `origin/production`.

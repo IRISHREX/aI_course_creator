@@ -181,10 +181,26 @@ export function countWords(s: string): number {
   return (stripMarkup(s).match(/\S+/g) || []).length;
 }
 
+const HIGHLIGHT_THEMES = [
+  { card: "border-l-4 border-sky-500 bg-sky-500/8 dark:bg-sky-500/10", icon: "text-sky-600 dark:text-sky-400" },
+  { card: "border-l-4 border-emerald-500 bg-emerald-500/8 dark:bg-emerald-500/10", icon: "text-emerald-600 dark:text-emerald-400" },
+  { card: "border-l-4 border-violet-500 bg-violet-500/8 dark:bg-violet-500/10", icon: "text-violet-600 dark:text-violet-400" },
+  { card: "border-l-4 border-amber-500 bg-amber-500/8 dark:bg-amber-500/10", icon: "text-amber-600 dark:text-amber-400" },
+  { card: "border-l-4 border-rose-500 bg-rose-500/8 dark:bg-rose-500/10", icon: "text-rose-600 dark:text-rose-400" },
+];
+
+function pickHighlightTheme(text: string, offset: number) {
+  let hash = offset;
+  for (let i = 0; i < Math.min(text.length, 48); i += 1) {
+    hash = (hash * 31 + text.charCodeAt(i)) | 0;
+  }
+  return HIGHLIGHT_THEMES[Math.abs(hash) % HIGHLIGHT_THEMES.length];
+}
+
 export function blockToText(b: any): string {
   if (!b) return "";
   if (b.type === "text") return stripMarkup(b.value || "");
-  if (b.type === "highlight") return "Key point. " + stripMarkup(b.value || "");
+  if (b.type === "highlight") return stripMarkup(b.value || "");
   if (b.type === "list") {
     const head = b.title ? stripMarkup(b.title) + "." : "";
     const items = (b.items || []).map((it: string, i: number) => `${i + 1}. ${stripMarkup(it)}`).join(". ");
@@ -270,12 +286,13 @@ export function BlockRenderer({ block, wordOffset = 0, activeWordIndex, onWordCl
   }
 
   if (b.type === "highlight") {
+    const theme = pickHighlightTheme(b.value || "", wordOffset);
     return (
       <motion.div initial={{ opacity: 0, x: -10 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true }}
-        className="glass flex gap-3 rounded-xl border-l-4 border-primary p-4 sm:p-5">
-        <Sparkles className="h-5 w-5 text-primary flex-none mt-0.5" />
+        className={`flex gap-3 rounded-xl border border-border/50 p-4 sm:p-5 shadow-sm ${theme.card}`}>
+        <Sparkles className={`h-5 w-5 flex-none mt-0.5 ${theme.icon}`} />
         <div className="text-[0.9em] leading-7 sm:text-[1em]">
-          <HighlightedText value={"Key point. " + (b.value || "")} baseIndex={wordOffset} activeIndex={activeWordIndex} onWordClick={onWordClick} />
+          <HighlightedText value={b.value || ""} baseIndex={wordOffset} activeIndex={activeWordIndex} onWordClick={onWordClick} />
         </div>
       </motion.div>
     );
@@ -376,33 +393,50 @@ export function BlockRenderer({ block, wordOffset = 0, activeWordIndex, onWordCl
   if (b.type === "chart") {
     const data = b.data || [];
     const variant = b.variant || "bar";
+    const chartTooltipStyle = {
+      background: "hsl(var(--popover))",
+      color: "hsl(var(--popover-foreground))",
+      border: "1px solid hsl(var(--border))",
+      borderRadius: "10px",
+      boxShadow: "0 8px 24px rgba(0,0,0,0.12)",
+      fontSize: "12px",
+    };
     return (
-      <div className="glass mx-auto max-w-3xl rounded-xl p-3 sm:p-4">
-        {b.title && <div className="font-display font-bold mb-3">{b.title}</div>}
-        <div className="h-48 sm:h-56">
+      <div className="mx-auto max-w-3xl rounded-2xl border border-border/70 bg-card/90 p-4 sm:p-5 shadow-sm">
+        {b.title && <div className="font-display font-bold text-base mb-4">{b.title}</div>}
+        <div className="h-56 sm:h-64">
           <ResponsiveContainer width="100%" height="100%">
             {variant === "line" ? (
-              <LineChart data={data}>
-                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                <XAxis dataKey="name" stroke="hsl(var(--muted-foreground))" fontSize={12} />
-                <YAxis stroke="hsl(var(--muted-foreground))" fontSize={12} />
-                <Tooltip contentStyle={{ background: "hsl(var(--popover))", border: "1px solid hsl(var(--border))" }} />
-                <Line type="monotone" dataKey="value" stroke="hsl(var(--primary))" strokeWidth={2} />
+              <LineChart data={data} margin={{ top: 8, right: 16, left: 0, bottom: 4 }}>
+                <CartesianGrid vertical={false} strokeDasharray="3 3" stroke="hsl(var(--border))" strokeOpacity={0.65} />
+                <XAxis dataKey="name" stroke="hsl(var(--muted-foreground))" fontSize={12} tickLine={false} axisLine={false} />
+                <YAxis stroke="hsl(var(--muted-foreground))" fontSize={12} tickLine={false} axisLine={false} />
+                <Tooltip contentStyle={chartTooltipStyle} />
+                <Line
+                  type="monotone"
+                  dataKey="value"
+                  stroke="hsl(var(--primary))"
+                  strokeWidth={2.5}
+                  dot={{ r: 4, fill: "hsl(var(--primary))", strokeWidth: 2, stroke: "hsl(var(--background))" }}
+                  activeDot={{ r: 6 }}
+                />
               </LineChart>
             ) : variant === "pie" ? (
               <PieChart>
-                <Pie data={data} dataKey="value" nameKey="name" outerRadius={90} label>
+                <Pie data={data} dataKey="value" nameKey="name" innerRadius={42} outerRadius={80} paddingAngle={3} label>
                   {data.map((_: any, i: number) => <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />)}
                 </Pie>
-                <Tooltip contentStyle={{ background: "hsl(var(--popover))", border: "1px solid hsl(var(--border))" }} />
+                <Tooltip contentStyle={chartTooltipStyle} />
               </PieChart>
             ) : (
-              <BarChart data={data}>
-                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                <XAxis dataKey="name" stroke="hsl(var(--muted-foreground))" fontSize={12} />
-                <YAxis stroke="hsl(var(--muted-foreground))" fontSize={12} />
-                <Tooltip contentStyle={{ background: "hsl(var(--popover))", border: "1px solid hsl(var(--border))" }} />
-                <Bar dataKey="value" fill="hsl(var(--primary))" />
+              <BarChart data={data} margin={{ top: 8, right: 16, left: 0, bottom: 4 }}>
+                <CartesianGrid vertical={false} strokeDasharray="3 3" stroke="hsl(var(--border))" strokeOpacity={0.65} />
+                <XAxis dataKey="name" stroke="hsl(var(--muted-foreground))" fontSize={12} tickLine={false} axisLine={false} />
+                <YAxis stroke="hsl(var(--muted-foreground))" fontSize={12} tickLine={false} axisLine={false} />
+                <Tooltip contentStyle={chartTooltipStyle} cursor={{ fill: "hsl(var(--muted) / 0.4)" }} />
+                <Bar dataKey="value" radius={[8, 8, 0, 0]} maxBarSize={48}>
+                  {data.map((_: any, i: number) => <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />)}
+                </Bar>
               </BarChart>
             )}
           </ResponsiveContainer>
