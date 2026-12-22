@@ -146,3 +146,4 @@
 - **Stop Generation Button**: Added `stopGeneration` (`stopBatchRef`) and a red **Stop** button in `CourseEdit.tsx` next to `Generating…` so batch lesson generation can be stopped cleanly.
 - **Course Language Generation Progress & Stop**: Added segmented live progress bar (blue/red), current lesson indicator, and **Stop** button inside the Course language generation dialog in `CourseEdit.tsx`.
 - **Multilingual Play Mode & AI Voice Routing**: Added available-language selector (`English`, `Bangla`, `Hindi`, etc.) in `CourseReader.tsx` that switches slide/lesson content and automatically routes AI Neural TTS (`media.ts`) to the matching language voice (e.g., `bn-IN-TanishaaNeural`, `hi-IN-SwaraNeural`) with S3 caching.
+- **Translation Prompt Key Terms Rule**: Updated `translate-lesson` prompt in `client.ts` to always keep key terms, technical terminology, acronyms, and concept names in English while translating explanations into the target language.

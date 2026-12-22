@@ -2145,8 +2145,8 @@ Also write exactly 4 multiple-choice quiz questions (4 options each, exactly one
             `Target language: ${languageName} (${languageCode})
 Writing direction: ${direction}
 ${extraInstruction ? `Admin instruction: ${extraInstruction}\n` : ""}
-Translate all learner-facing text naturally for a student.
-Keep technical terms accurate. Preserve formulas, code syntax, programming identifiers, Mermaid graph structure, chart numbers, JSON keys, block "type", code "language", and math notation.
+Translate explanations and narrative sentences naturally into ${languageName} for a student, while keeping ALL key terms, technical terminology, acronyms, tool/protocol/concept names, and proper nouns in English (do NOT translate or transliterate key technical terms into ${languageName}).
+Preserve formulas, code syntax, programming identifiers, Mermaid graph structure, chart numbers, JSON keys, block "type", code "language", and math notation.
 For code blocks, translate only captions/comments when appropriate; do not translate executable syntax.
 For flowcharts, keep valid Mermaid syntax and translate only human-readable node labels.
 For charts/tables/lists/timelines, translate labels and descriptions but keep numeric values.
