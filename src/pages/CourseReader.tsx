@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { ArrowLeft, BookOpen, FastForward, FileText, Gauge, ListTree, Maximize2, Minimize2, MonitorOff, MonitorPlay, Orbit, Pause, Play, Rewind, RotateCcw, Settings2, Share2, SkipBack, SkipForward, Sparkles, Square } from "lucide-react";
+import { ArrowLeft, AudioLines, BookOpen, FastForward, FileText, Gauge, ListTree, Maximize2, Minimize2, MonitorOff, MonitorPlay, Orbit, Pause, Play, Rewind, RotateCcw, Settings2, Share2, SkipBack, SkipForward, Sparkles, Square } from "lucide-react";
 import { toast } from "sonner";
+import { backendApi } from "@/integrations/api/client";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -176,6 +177,14 @@ export default function CourseReader() {
   const [contentOpen, setContentOpen] = useState(false);
   const [proMode, setProMode] = useState(false);
   const [highlightsMode, setHighlightsMode] = useState(false);
+  const [aiVoiceEnabled, setAiVoiceEnabled] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem("signal-ai-voice-enabled");
+      return saved === null ? true : saved === "true";
+    } catch {
+      return true;
+    }
+  });
   const [activeMindmapKey, setActiveMindmapKey] = useState<string | null>(null);
   const [activeLineText, setActiveLineText] = useState("");
   const [activeLineKey, setActiveLineKey] = useState<string | number>(0);
@@ -189,6 +198,8 @@ export default function CourseReader() {
   const stepTimerRef = useRef<number | null>(null);
   const wordTimerRef = useRef<number | null>(null);
   const charTimerRef = useRef<number | null>(null);
+  const ttsAudioRef = useRef<HTMLAudioElement | null>(null);
+  const ttsUrlCacheRef = useRef<Map<string, string>>(new Map());
   const currentSpokenRef = useRef<{
     fullText: string;
     wordIdx: number;
@@ -281,6 +292,13 @@ export default function CourseReader() {
     if (charTimerRef.current) {
       window.clearInterval(charTimerRef.current);
       charTimerRef.current = null;
+    }
+    if (ttsAudioRef.current) {
+      ttsAudioRef.current.onended = null;
+      ttsAudioRef.current.onerror = null;
+      ttsAudioRef.current.ontimeupdate = null;
+      ttsAudioRef.current.pause();
+      ttsAudioRef.current.removeAttribute("src");
     }
   }, []);
 
@@ -444,93 +462,166 @@ export default function CourseReader() {
       onWordChar,
     };
 
-    let boundarySeen = false;
-    let targetChars = Math.min(displayFull.length, baseCharOffset + 4);
-    let currentChars = Math.max(1, baseCharOffset + 1);
-    setTypedWordCount(Math.max(1, wordOffset + 1));
-    setTypedCharCount(currentChars);
-
-    // Smooth character-by-character typing synced to speech speed & word boundaries.
-    const charStepMs = Math.max(22, Math.round(52 / Math.max(speed, 0.5)));
-    charTimerRef.current = window.setInterval(() => {
+    const runBrowserSpeech = () => {
       if (readTokenRef.current !== token) return;
-      if (!boundarySeen) {
-        currentChars = Math.min(displayFull.length, currentChars + 1);
-      } else if (currentChars < targetChars) {
-        currentChars = Math.min(targetChars, currentChars + 1);
+      if (!supported) {
+        onDone();
+        return;
       }
+
+      let boundarySeen = false;
+      let targetChars = Math.min(displayFull.length, baseCharOffset + 4);
+      let currentChars = Math.max(1, baseCharOffset + 1);
+      setTypedWordCount(Math.max(1, wordOffset + 1));
       setTypedCharCount(currentChars);
-    }, charStepMs);
 
-    // Smooth fallback timer in case the browser voice does not emit word boundary events.
-    const msPerWord = Math.max(150, Math.round(330 / Math.max(speed, 0.5)));
-    let fallbackCount = 1;
-    wordTimerRef.current = window.setInterval(() => {
-      if (readTokenRef.current !== token || boundarySeen) return;
-      fallbackCount = Math.min(words.length, fallbackCount + 1);
-      const totalWordPos = Math.min(allWords.length, wordOffset + fallbackCount);
-      currentSpokenRef.current.wordIdx = Math.max(0, totalWordPos - 1);
-      setTypedWordCount(totalWordPos);
-      if (fallbackCount >= words.length && wordTimerRef.current) {
-        window.clearInterval(wordTimerRef.current);
-        wordTimerRef.current = null;
+      // Smooth character-by-character typing synced to speech speed & word boundaries.
+      const charStepMs = Math.max(22, Math.round(52 / Math.max(speed, 0.5)));
+      charTimerRef.current = window.setInterval(() => {
+        if (readTokenRef.current !== token) return;
+        if (!boundarySeen) {
+          currentChars = Math.min(displayFull.length, currentChars + 1);
+        } else if (currentChars < targetChars) {
+          currentChars = Math.min(targetChars, currentChars + 1);
+        }
+        setTypedCharCount(currentChars);
+      }, charStepMs);
+
+      // Smooth fallback timer in case the browser voice does not emit word boundary events.
+      const msPerWord = Math.max(150, Math.round(330 / Math.max(speed, 0.5)));
+      let fallbackCount = 1;
+      wordTimerRef.current = window.setInterval(() => {
+        if (readTokenRef.current !== token || boundarySeen) return;
+        fallbackCount = Math.min(words.length, fallbackCount + 1);
+        const totalWordPos = Math.min(allWords.length, wordOffset + fallbackCount);
+        currentSpokenRef.current.wordIdx = Math.max(0, totalWordPos - 1);
+        setTypedWordCount(totalWordPos);
+        if (fallbackCount >= words.length && wordTimerRef.current) {
+          window.clearInterval(wordTimerRef.current);
+          wordTimerRef.current = null;
+        }
+      }, msPerWord);
+
+      const utter = new SpeechSynthesisUtterance(text);
+      if (selectedVoice) {
+        utter.voice = selectedVoice;
+        utter.lang = selectedVoice.lang;
       }
-    }, msPerWord);
+      utter.rate = speed;
+      utter.pitch = 1;
 
-    const utter = new SpeechSynthesisUtterance(text);
-    if (selectedVoice) {
-      utter.voice = selectedVoice;
-      utter.lang = selectedVoice.lang;
+      utter.onboundary = (event) => {
+        if (readTokenRef.current !== token || (event.name && event.name !== "word")) return;
+        boundarySeen = true;
+        const charIndex = (event.charIndex || 0) + baseCharOffset;
+        const nextSpace = displayFull.indexOf(" ", charIndex);
+        targetChars = nextSpace >= 0 ? nextSpace + 1 : displayFull.length;
+        if (currentChars < charIndex) currentChars = charIndex;
+        const spokenPrefix = displayFull.slice(0, charIndex).trim();
+        const wordCount = spokenPrefix ? spokenPrefix.split(/\s+/).length + 1 : 1;
+        const clampedWord = Math.min(allWords.length, Math.max(1, wordCount));
+        currentSpokenRef.current.wordIdx = Math.max(0, clampedWord - 1);
+        setTypedWordCount(clampedWord);
+        onWordChar?.(charIndex);
+      };
+
+      utter.onend = () => {
+        if (readTokenRef.current !== token) return;
+        if (wordTimerRef.current) {
+          window.clearInterval(wordTimerRef.current);
+          wordTimerRef.current = null;
+        }
+        if (charTimerRef.current) {
+          window.clearInterval(charTimerRef.current);
+          charTimerRef.current = null;
+        }
+        setTypedWordCount(allWords.length);
+        setTypedCharCount(displayFull.length);
+        onDone();
+      };
+
+      utter.onerror = () => {
+        if (readTokenRef.current !== token) return;
+        if (wordTimerRef.current) {
+          window.clearInterval(wordTimerRef.current);
+          wordTimerRef.current = null;
+        }
+        if (charTimerRef.current) {
+          window.clearInterval(charTimerRef.current);
+          charTimerRef.current = null;
+        }
+        setSpeechState("idle");
+      };
+
+      utterRef.current = utter;
+      window.speechSynthesis.speak(utter);
+    };
+
+    if (aiVoiceEnabled && (typeof navigator === "undefined" || navigator.onLine !== false)) {
+      const normalizedKey = text.replace(/\s+/g, " ").trim();
+      setTypedWordCount(Math.max(1, wordOffset + 1));
+      setTypedCharCount(Math.max(1, baseCharOffset + 1));
+
+      (async () => {
+        try {
+          let audioSrc = ttsUrlCacheRef.current.get(normalizedKey);
+          if (!audioSrc) {
+            const res = await backendApi.media.synthesizeTts(normalizedKey, { lang: "en" });
+            if (readTokenRef.current !== token) return;
+            if (res.url) {
+              audioSrc = res.url;
+              ttsUrlCacheRef.current.set(normalizedKey, audioSrc);
+            } else if (res.audioBase64) {
+              audioSrc = `data:${res.mimeType || "audio/mpeg"};base64,${res.audioBase64}`;
+            }
+          }
+          if (readTokenRef.current !== token) return;
+          if (!audioSrc) {
+            runBrowserSpeech();
+            return;
+          }
+
+          const audio = ttsAudioRef.current || new Audio();
+          ttsAudioRef.current = audio;
+          audio.src = audioSrc;
+          audio.playbackRate = speed;
+
+          audio.ontimeupdate = () => {
+            if (readTokenRef.current !== token || !audio.duration || !Number.isFinite(audio.duration)) return;
+            const ratio = Math.min(1, Math.max(0, audio.currentTime / audio.duration));
+            const wordPos = wordOffset + Math.max(1, Math.ceil(ratio * words.length));
+            const clampedWord = Math.min(allWords.length, wordPos);
+            currentSpokenRef.current.wordIdx = Math.max(0, clampedWord - 1);
+            setTypedWordCount(clampedWord);
+            const charPos = baseCharOffset + Math.max(1, Math.ceil(ratio * text.length));
+            setTypedCharCount(Math.min(displayFull.length, charPos));
+            onWordChar?.(Math.min(displayFull.length, charPos));
+          };
+
+          audio.onended = () => {
+            if (readTokenRef.current !== token) return;
+            setTypedWordCount(allWords.length);
+            setTypedCharCount(displayFull.length);
+            onDone();
+          };
+
+          audio.onerror = () => {
+            if (readTokenRef.current !== token) return;
+            runBrowserSpeech();
+          };
+
+          await audio.play();
+        } catch {
+          if (readTokenRef.current === token) {
+            runBrowserSpeech();
+          }
+        }
+      })();
+      return;
     }
-    utter.rate = speed;
-    utter.pitch = 1;
 
-    utter.onboundary = (event) => {
-      if (readTokenRef.current !== token || (event.name && event.name !== "word")) return;
-      boundarySeen = true;
-      const charIndex = (event.charIndex || 0) + baseCharOffset;
-      const nextSpace = displayFull.indexOf(" ", charIndex);
-      targetChars = nextSpace >= 0 ? nextSpace + 1 : displayFull.length;
-      if (currentChars < charIndex) currentChars = charIndex;
-      const spokenPrefix = displayFull.slice(0, charIndex).trim();
-      const wordCount = spokenPrefix ? spokenPrefix.split(/\s+/).length + 1 : 1;
-      const clampedWord = Math.min(allWords.length, Math.max(1, wordCount));
-      currentSpokenRef.current.wordIdx = Math.max(0, clampedWord - 1);
-      setTypedWordCount(clampedWord);
-      onWordChar?.(charIndex);
-    };
-
-    utter.onend = () => {
-      if (readTokenRef.current !== token) return;
-      if (wordTimerRef.current) {
-        window.clearInterval(wordTimerRef.current);
-        wordTimerRef.current = null;
-      }
-      if (charTimerRef.current) {
-        window.clearInterval(charTimerRef.current);
-        charTimerRef.current = null;
-      }
-      setTypedWordCount(allWords.length);
-      setTypedCharCount(displayFull.length);
-      onDone();
-    };
-
-    utter.onerror = () => {
-      if (readTokenRef.current !== token) return;
-      if (wordTimerRef.current) {
-        window.clearInterval(wordTimerRef.current);
-        wordTimerRef.current = null;
-      }
-      if (charTimerRef.current) {
-        window.clearInterval(charTimerRef.current);
-        charTimerRef.current = null;
-      }
-      setSpeechState("idle");
-    };
-
-    utterRef.current = utter;
-    window.speechSynthesis.speak(utter);
-  }, [selectedVoice, speed, supported]);
+    runBrowserSpeech();
+  }, [aiVoiceEnabled, selectedVoice, speed, supported]);
 
   const skipWords = useCallback((delta: number) => {
     const active = currentSpokenRef.current;
@@ -544,6 +635,7 @@ export default function CourseReader() {
     }
 
     const token = readTokenRef.current;
+    clearTimers();
     window.speechSynthesis.cancel();
 
     if (delta > 0 && nextIdx >= allWords.length) {
@@ -939,6 +1031,29 @@ export default function CourseReader() {
         </div>
 
         <div className="flex items-center gap-1 sm:gap-2">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              const next = !aiVoiceEnabled;
+              setAiVoiceEnabled(next);
+              try {
+                localStorage.setItem("signal-ai-voice-enabled", String(next));
+              } catch {
+                // ignore
+              }
+              toast.success(next ? "AI Neural Voice enabled (S3 cached)" : "Switched to browser voice");
+            }}
+            className={`h-8 gap-1.5 rounded-full border px-3 text-xs font-medium transition ${
+              aiVoiceEnabled
+                ? "border-emerald-400/50 bg-emerald-400/15 text-emerald-200"
+                : "border-white/15 bg-white/5 text-white/70 hover:bg-white/10 hover:text-white"
+            }`}
+            title="AI Neural Voice (cached in S3, falls back to browser voice if offline)"
+          >
+            <AudioLines className="h-3.5 w-3.5" />
+            <span className="hidden md:inline">{aiVoiceEnabled ? "AI Voice" : "Browser Voice"}</span>
+          </Button>
           <Button
             variant="ghost"
             size="sm"

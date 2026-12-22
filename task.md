@@ -1,9 +1,6 @@
 # Current Tasks
 
-- [x] Pull latest `production` branch in frontend and backend
-- [x] Verify S3 bucket (`aic-585105c0` / `https://s3.aiccloud.online`) from deployed VPS
-- [x] Implement backend S3 service (`s3.ts`) and `/media` upload/list/delete routes (`media.ts`)
-- [x] Wire `backendApi.storage` & `backendApi.media` in `client.ts` and positional `Insert image here` in `BlockEditor.tsx`
-- [x] Add keystroke, page/slide, question-change, and whoosh/custom sounds in `lessonExperience.ts`, `CourseReader.tsx`, `PlayMode.tsx`, and `QuizPage.tsx`
-- [x] Add Admin background music upload in `AdminDashboard.tsx` and Play Mode music player in `BackgroundMusicControl.tsx`
-- [x] Build locally, push to `origin/production`, and deploy backend + frontend to VPS
+- [x] Pull latest `production` branch in backend and frontend
+- [x] Install `msedge-tts` in backend and implement `headS3Object` + `POST /media/tts` with `tts-cache/` S3 caching
+- [x] Wire `backendApi.media.synthesizeTts` in `client.ts` and AI Neural Voice + offline browser fallback in `CourseReader.tsx`
+- [x] Build backend & frontend locally and push to `origin/production` (awaiting user confirmation before VPS deployment)

@@ -2575,6 +2575,19 @@ ${JSON.stringify(topicList.slice(0, 80))}`;
     async deleteObject(key: string) {
       return api(`/media/object?key=${encodeURIComponent(key)}`, { method: "DELETE" });
     },
+    async synthesizeTts(text: string, options?: { voice?: string; lang?: string }) {
+      return api("/media/tts", {
+        method: "POST",
+        body: JSON.stringify({ text, voice: options?.voice, lang: options?.lang }),
+      }) as Promise<{
+        url?: string;
+        audioBase64?: string;
+        mimeType?: string;
+        key?: string;
+        voice: string;
+        cached: boolean;
+      }>;
+    },
   },
   storage: {
     from(bucket = "lesson-images") {

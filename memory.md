@@ -133,3 +133,12 @@
 - **Read Highlights Complete Key-Point Coverage**: Removed mid-sentence character truncation, spoke highlights sentence-by-sentence so SpeechSynthesis never cuts off, and appended any uncovered `highlight` (key point) blocks.
 - **5-Word Rewind & Fast Forward**: Added YouTube-style `-5` / `+5` word skip buttons (`Rewind` / `FastForward` via `skipWords`) beside Play/Pause in `CourseReader.tsx`.
 - **Bookmark Pause/Resume & Restart**: Replaced unreliable `speechSynthesis.pause()` with `resumeBookmarkRef` in `CourseReader.tsx` so pausing and clicking Play resumes from the exact line, sentence, and word where it left off, plus a `RotateCcw` Restart button to start from the beginning.
+
+## Edge Neural TTS + S3 `tts-cache/` + Browser Fallback
+- **Title**: Edge Neural TTS with S3 Audio Caching & Offline Browser Fallback
+- **Requester**: IRISHREX
+- **Steps**:
+  1. Installed `msedge-tts` in `backend` and added `headS3Object` in `s3.ts` + `POST /media/tts` in `media.ts` to check S3 `tts-cache/<sha256>.mp3` first and only synthesize & upload on first read.
+  2. Added `backendApi.media.synthesizeTts` in `client.ts`.
+  3. Wired AI Neural Voice playback with `ontimeupdate` word/char sync, session URL cache, `AI Voice` toggle, and automatic fallback to `window.speechSynthesis` when offline or on error in `CourseReader.tsx`.
+  4. Verified local backend and frontend builds and pushed to `origin/production`.
