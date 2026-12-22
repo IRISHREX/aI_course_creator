@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { ArrowLeft, AudioLines, BookOpen, FastForward, FileText, Gauge, ListTree, Maximize2, Minimize2, MonitorOff, MonitorPlay, Orbit, Pause, Play, Rewind, RotateCcw, Settings2, Share2, SkipBack, SkipForward, Sparkles, Square } from "lucide-react";
+import { ArrowLeft, AudioLines, BookOpen, FastForward, FileText, Gauge, Languages, ListTree, Maximize2, Minimize2, MonitorOff, MonitorPlay, Orbit, Pause, Play, Rewind, RotateCcw, Settings2, Share2, SkipBack, SkipForward, Sparkles, Square } from "lucide-react";
 import { toast } from "sonner";
 import { backendApi } from "@/integrations/api/client";
 import { Button } from "@/components/ui/button";
@@ -26,6 +26,8 @@ import { playLessonSound } from "@/lib/lessonExperience";
 import { useVoicePrefs, useSpeechVoices, pickVoice } from "@/lib/voicePrefs";
 import { useCourseSettings, type LessonVisualStyle } from "@/lib/appSettings";
 import { hasPresentation, type PresentationSlide } from "@/lib/lessonPresentation";
+import { languageByCode, normalizeTranslations } from "@/lib/lessonLanguages";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 type TopicWithMindmap = Topic;
 type SpeechState = "idle" | "playing" | "paused";
@@ -179,6 +181,7 @@ export default function CourseReader() {
   const [contentOpen, setContentOpen] = useState(false);
   const [proMode, setProMode] = useState(false);
   const [highlightsMode, setHighlightsMode] = useState(false);
+  const [selectedLang, setSelectedLang] = useState("en");
   const [activeMindmapKey, setActiveMindmapKey] = useState<string | null>(null);
   const [activeLineText, setActiveLineText] = useState("");
   const [activeLineKey, setActiveLineKey] = useState<string | number>(0);
@@ -245,14 +248,63 @@ export default function CourseReader() {
     [topics],
   );
 
+  const availableLanguages = useMemo(() => {
+    const map = new Map<string, { code: string; label: string; nativeLabel: string }>();
+    map.set("en", { code: "en", label: "English", nativeLabel: "English" });
+    topics.forEach((t) => {
+      normalizeTranslations((t as any).translations).forEach((tr) => {
+        if (!map.has(tr.languageCode)) {
+          const meta = languageByCode(tr.languageCode);
+          map.set(tr.languageCode, { code: tr.languageCode, label: meta.label, nativeLabel: meta.nativeLabel });
+        }
+      });
+    });
+    return Array.from(map.values());
+  }, [topics]);
+
   const topicById = useMemo(() => new Map(topics.map((t) => [t.id, t])), [topics]);
-  const current = slides[Math.min(slideIndex, Math.max(slides.length - 1, 0))];
-  const currentTopic = current?.topicId ? topicById.get(current.topicId) : undefined;
+  const rawCurrent = slides[Math.min(slideIndex, Math.max(slides.length - 1, 0))];
+  const rawTopic = rawCurrent?.topicId ? topicById.get(rawCurrent.topicId) : undefined;
+  const activeTranslation = useMemo(() => {
+    if (selectedLang === "en" || !rawTopic) return null;
+    return normalizeTranslations((rawTopic as any).translations).find((tr) => tr.languageCode === selectedLang) || null;
+  }, [rawTopic, selectedLang]);
+
+  const currentTopic = useMemo(() => {
+    if (!rawTopic || !activeTranslation) return rawTopic;
+    return {
+      ...rawTopic,
+      title: activeTranslation.title || rawTopic.title,
+      summary: activeTranslation.summary || rawTopic.summary,
+      content: activeTranslation.content?.length ? activeTranslation.content : rawTopic.content,
+    };
+  }, [activeTranslation, rawTopic]);
+
+  const current = useMemo(() => {
+    if (!rawCurrent || !activeTranslation) return rawCurrent;
+    const translatedNarration = [
+      activeTranslation.title,
+      activeTranslation.summary,
+      ...(Array.isArray(activeTranslation.content) ? activeTranslation.content.map((b) => blockToText(b)).filter(Boolean) : []),
+    ]
+      .filter(Boolean)
+      .join(". ");
+    return {
+      ...rawCurrent,
+      title: activeTranslation.title || rawCurrent.title,
+      narration: translatedNarration || rawCurrent.narration,
+    };
+  }, [activeTranslation, rawCurrent]);
+
+  const activeLangMeta = languageByCode(selectedLang);
+  const effectiveAiVoice = aiVoiceName.toLowerCase().startsWith(`${selectedLang.toLowerCase()}-`)
+    ? aiVoiceName
+    : undefined;
   const progress = slides.length ? ((slideIndex + 1) / slides.length) * 100 : 0;
   const customEntry = current ? entries[current.id] || "" : "";
   const readText = current ? [customEntry, current.narration].filter(Boolean).join(". ") : "";
   const supported = typeof window !== "undefined" && "speechSynthesis" in window;
-  const selectedVoice = useMemo(() => pickVoice(voices, prefs, "en"), [prefs, voices]);
+  const selectedVoice = useMemo(() => pickVoice(voices, prefs, selectedLang), [prefs, selectedLang, voices]);
   const readerBackground = courseSettings.lessonGraphicsEnabled ? (
     courseSettings.lessonVisualStyle === "particles" ? <ThreeParticleBackground className="fixed opacity-40" /> :
     courseSettings.lessonVisualStyle === "orbit" ? <ThreePageBackground className="fixed opacity-55" /> :
@@ -429,15 +481,15 @@ export default function CourseReader() {
     if (!aiVoiceEnabled || !rawText?.trim()) return;
     if (typeof navigator !== "undefined" && navigator.onLine === false) return;
     const normalizedKey = rawText.replace(/\s+/g, " ").trim().slice(0, 2500);
-    const cacheKey = `${aiVoiceName}::${normalizedKey}`;
+    const cacheKey = `${selectedLang}::${effectiveAiVoice || "auto"}::${normalizedKey}`;
     if (!normalizedKey || ttsUrlCacheRef.current.has(cacheKey)) return;
     backendApi.media
-      .synthesizeTts(normalizedKey, { lang: "en", voice: aiVoiceName })
+      .synthesizeTts(normalizedKey, { lang: selectedLang, voice: effectiveAiVoice })
       .then((res) => {
         if (res.url) ttsUrlCacheRef.current.set(cacheKey, res.url);
       })
       .catch(() => undefined);
-  }, [aiVoiceEnabled, aiVoiceName]);
+  }, [aiVoiceEnabled, effectiveAiVoice, selectedLang]);
 
   const speakUtteranceWithWordTracking = useCallback((
     text: string,
@@ -545,14 +597,14 @@ export default function CourseReader() {
 
     if (aiVoiceEnabled && (typeof navigator === "undefined" || navigator.onLine !== false)) {
       const normalizedKey = text.replace(/\s+/g, " ").trim().slice(0, 2500);
-      const cacheKey = `${aiVoiceName}::${normalizedKey}`;
+      const cacheKey = `${selectedLang}::${effectiveAiVoice || "auto"}::${normalizedKey}`;
       setTypedWordCount(Math.max(1, wordOffset + 1));
 
       (async () => {
         try {
           let audioSrc = ttsUrlCacheRef.current.get(cacheKey);
           if (!audioSrc) {
-            const res = await backendApi.media.synthesizeTts(normalizedKey, { lang: "en", voice: aiVoiceName });
+            const res = await backendApi.media.synthesizeTts(normalizedKey, { lang: selectedLang, voice: effectiveAiVoice });
             if (readTokenRef.current !== token) return;
             if (res.url) {
               audioSrc = res.url;
@@ -614,7 +666,7 @@ export default function CourseReader() {
     }
 
     runBrowserSpeech();
-  }, [aiVoiceEnabled, aiVoiceName, selectedVoice, speed, supported]);
+  }, [aiVoiceEnabled, effectiveAiVoice, selectedLang, selectedVoice, speed, supported]);
 
   const skipWords = useCallback((delta: number) => {
     const active = currentSpokenRef.current;
@@ -1003,6 +1055,7 @@ export default function CourseReader() {
     <div
       ref={rootRef}
       className="fixed inset-0 z-[100] overflow-hidden bg-[#05070a] text-white"
+      dir={activeLangMeta.dir || "ltr"}
       onMouseMove={revealControls}
       onTouchStart={revealControls}
       onClick={revealControls}
@@ -1030,6 +1083,29 @@ export default function CourseReader() {
         </div>
 
         <div className="flex items-center gap-1 sm:gap-2">
+          {availableLanguages.length > 1 && (
+            <Select
+              value={selectedLang}
+              onValueChange={(val) => {
+                const wasPlaying = speechState === "playing";
+                stopReading();
+                setSelectedLang(val);
+                if (wasPlaying) setPendingRead(true);
+              }}
+            >
+              <SelectTrigger className="h-8 w-auto min-w-[105px] gap-1.5 rounded-full border-white/15 bg-white/5 px-2.5 text-xs text-white">
+                <Languages className="h-3.5 w-3.5 text-cyan-300" />
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent className="z-[130]">
+                {availableLanguages.map((lang) => (
+                  <SelectItem key={lang.code} value={lang.code}>
+                    {lang.label} - {lang.nativeLabel}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
           <Button
             variant="ghost"
             size="sm"
@@ -1048,6 +1124,29 @@ export default function CourseReader() {
             <AudioLines className="h-3.5 w-3.5" />
             <span className="hidden md:inline">{aiVoiceEnabled ? "AI Voice" : "Browser Voice"}</span>
           </Button>
+          {availableLanguages.length > 1 && (
+            <Select
+              value={selectedLang}
+              onValueChange={(val) => {
+                const wasPlaying = speechState === "playing";
+                stopReading();
+                setSelectedLang(val);
+                if (wasPlaying) setPendingRead(true);
+              }}
+            >
+              <SelectTrigger className="h-8 w-auto min-w-[105px] gap-1.5 rounded-full border-white/15 bg-white/5 px-2.5 text-xs text-white">
+                <Languages className="h-3.5 w-3.5 text-cyan-300" />
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent className="z-[130]">
+                {availableLanguages.map((lang) => (
+                  <SelectItem key={lang.code} value={lang.code}>
+                    {lang.label} - {lang.nativeLabel}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
           <Button
             variant="ghost"
             size="sm"
@@ -1085,6 +1184,29 @@ export default function CourseReader() {
           )}
           <VoiceSettingsPopover contentClassName="z-[130]" triggerClassName="text-white/70 hover:bg-white/10 hover:text-white" />
           <BackgroundMusicControl active />
+          {availableLanguages.length > 1 && (
+            <Select
+              value={selectedLang}
+              onValueChange={(val) => {
+                const wasPlaying = speechState === "playing";
+                stopReading();
+                setSelectedLang(val);
+                if (wasPlaying) setPendingRead(true);
+              }}
+            >
+              <SelectTrigger className="h-8 w-auto min-w-[105px] gap-1.5 rounded-full border-white/15 bg-white/5 px-2.5 text-xs text-white">
+                <Languages className="h-3.5 w-3.5 text-cyan-300" />
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent className="z-[130]">
+                {availableLanguages.map((lang) => (
+                  <SelectItem key={lang.code} value={lang.code}>
+                    {lang.label} - {lang.nativeLabel}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
           <Button
             variant="ghost"
             size="icon"
