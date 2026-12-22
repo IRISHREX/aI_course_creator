@@ -18,6 +18,7 @@ type Props = {
   slide: PresentationSlide;
   activeItem: number;
   sequence: number;
+  activeMindmapKey?: string | null;
 };
 
 const itemMotion = {
@@ -41,7 +42,7 @@ function EmphasizedText({ children }: { children: string }) {
   );
 }
 
-export function LessonPresentationSlide({ slide, activeItem, sequence }: Props) {
+export function LessonPresentationSlide({ slide, activeItem, sequence, activeMindmapKey = null }: Props) {
   const Icon = icons[slide.layout];
   const bullets = slide.bullets || [];
   const items = slide.steps || bullets;
@@ -170,7 +171,7 @@ export function LessonPresentationSlide({ slide, activeItem, sequence }: Props) 
 
         {slide.layout === "visual" && slide.mindmap && (
           <div className="mt-3 flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-md border border-white/10 bg-white/[0.04] p-2">
-            <Mindmap data={slide.mindmap as Parameters<typeof Mindmap>[0]["data"]} fitView fitHeight />
+            <Mindmap data={slide.mindmap as Parameters<typeof Mindmap>[0]["data"]} fitView fitHeight activeKey={activeMindmapKey} />
           </div>
         )}
 

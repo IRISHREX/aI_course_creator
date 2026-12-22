@@ -11,6 +11,8 @@ import { useCourseBySlug } from "@/hooks/useCourses";
 import { useTopics, type Topic } from "@/hooks/useTopics";
 import { useIsAdmin } from "@/hooks/useAdmin";
 import { LessonPresentationSlide } from "@/components/LessonPresentationSlide";
+import { flattenMindmapCards } from "@/components/Mindmap";
+import { ProReaderView } from "@/components/ProReaderView";
 import { blockToText } from "@/components/BlockRenderer";
 import { SphericalLoader } from "@/components/SphericalLoader";
 import { LessonTerrainBackground } from "@/components/LessonTerrainBackground";
@@ -86,8 +88,15 @@ export default function CourseReader() {
   const [pendingRead, setPendingRead] = useState(false);
   const [slidesOpen, setSlidesOpen] = useState(false);
   const [contentOpen, setContentOpen] = useState(false);
+  const [proMode, setProMode] = useState(false);
+  const [activeMindmapKey, setActiveMindmapKey] = useState<string | null>(null);
+  const [activeLineText, setActiveLineText] = useState("");
+  const [activeLineKey, setActiveLineKey] = useState<string | number>(0);
+  const [typedWordCount, setTypedWordCount] = useState(0);
   const [controlsVisible, setControlsVisible] = useState(true);
   const hideTimerRef = useRef<number | null>(null);
+  const stepTimerRef = useRef<number | null>(null);
+  const wordTimerRef = useRef<number | null>(null);
   const { entries, updateEntry } = useSlideEntries(course?.id);
 
   const revealControls = useCallback(() => {
@@ -153,13 +162,26 @@ export default function CourseReader() {
     return () => document.removeEventListener("fullscreenchange", onFullscreen);
   }, []);
 
+  const clearTimers = useCallback(() => {
+    if (stepTimerRef.current) {
+      window.clearTimeout(stepTimerRef.current);
+      stepTimerRef.current = null;
+    }
+    if (wordTimerRef.current) {
+      window.clearInterval(wordTimerRef.current);
+      wordTimerRef.current = null;
+    }
+  }, []);
+
   const stopReading = useCallback(() => {
-    if (!supported) return;
+    clearTimers();
     readTokenRef.current += 1;
-    window.speechSynthesis.cancel();
+    if (supported) window.speechSynthesis.cancel();
     utterRef.current = null;
     setSpeechState("idle");
-  }, [supported]);
+    setActiveMindmapKey(null);
+    setTypedWordCount(0);
+  }, [clearTimers, supported]);
 
   useEffect(() => {
     setSlideIndex(0);
@@ -167,11 +189,78 @@ export default function CourseReader() {
     stopReading();
   }, [course?.id, stopReading]);
 
-  const startReading = useCallback((text: string, onDone?: () => void) => {
-    if (!supported || !text.trim()) return;
-    const token = readTokenRef.current + 1;
-    readTokenRef.current = token;
-    window.speechSynthesis.cancel();
+  const slideLines = useMemo(() => {
+    if (!current) return [];
+    const items = (current.steps?.length ? current.steps : current.bullets?.length ? current.bullets : [])
+      .map((s) => String(s).trim())
+      .filter(Boolean);
+    const base = items.length
+      ? items
+      : String(current.narration || "")
+          .split(/(?<=[.!?])\s+/)
+          .map((s) => s.trim())
+          .filter(Boolean);
+    const list: string[] = [];
+    if (customEntry.trim()) list.push(customEntry.trim());
+    if (current.title && (!base.length || base[0].toLowerCase() !== current.title.trim().toLowerCase())) {
+      list.push(current.title.trim());
+    }
+    list.push(...base);
+    return list;
+  }, [current, customEntry]);
+
+  useEffect(() => {
+    if (!current) {
+      setActiveLineText("");
+      return;
+    }
+    if (current.mindmap) {
+      const cards = flattenMindmapCards(current.mindmap as Parameters<typeof flattenMindmapCards>[0]);
+      if (cards[0]) {
+        setActiveLineText(cards[0].info ? `${cards[0].label}: ${cards[0].info}` : cards[0].label);
+        setActiveLineKey(`${current.id}-card-0`);
+      }
+    } else if (slideLines[0]) {
+      setActiveLineText(slideLines[0]);
+      setActiveLineKey(`${current.id}-line-0`);
+    } else {
+      setActiveLineText("");
+    }
+    setTypedWordCount(0);
+  }, [current, slideLines]);
+
+  const speakUtteranceWithWordTracking = useCallback((
+    text: string,
+    token: number,
+    onDone: () => void,
+    onWordChar?: (charIndex: number) => void,
+  ) => {
+    if (!supported || !text.trim()) {
+      onDone();
+      return;
+    }
+    if (wordTimerRef.current) {
+      window.clearInterval(wordTimerRef.current);
+      wordTimerRef.current = null;
+    }
+
+    const words = text.trim().split(/\s+/).filter(Boolean);
+    let boundarySeen = false;
+    setTypedWordCount(1);
+
+    // Smooth fallback timer in case the browser voice does not emit word boundary events.
+    const msPerWord = Math.max(150, Math.round(330 / Math.max(speed, 0.5)));
+    let fallbackCount = 1;
+    wordTimerRef.current = window.setInterval(() => {
+      if (readTokenRef.current !== token || boundarySeen) return;
+      fallbackCount = Math.min(words.length, fallbackCount + 1);
+      setTypedWordCount(fallbackCount);
+      if (fallbackCount >= words.length && wordTimerRef.current) {
+        window.clearInterval(wordTimerRef.current);
+        wordTimerRef.current = null;
+      }
+    }, msPerWord);
+
     const utter = new SpeechSynthesisUtterance(text);
     if (selectedVoice) {
       utter.voice = selectedVoice;
@@ -179,31 +268,132 @@ export default function CourseReader() {
     }
     utter.rate = speed;
     utter.pitch = 1;
-    const narratedItems = current?.steps || current?.bullets || [];
-    const itemOffsets = narratedItems.map((item) => text.toLowerCase().indexOf(item.toLowerCase()));
+
     utter.onboundary = (event) => {
       if (readTokenRef.current !== token || (event.name && event.name !== "word")) return;
+      boundarySeen = true;
       const charIndex = event.charIndex || 0;
-      let nextItem = -1;
-      itemOffsets.forEach((offset, index) => {
-        if (offset >= 0 && charIndex >= offset) nextItem = index;
-      });
-      setActiveItem(nextItem);
+      const spokenPrefix = text.slice(0, charIndex).trim();
+      const wordCount = spokenPrefix ? spokenPrefix.split(/\s+/).length + 1 : 1;
+      setTypedWordCount(Math.min(words.length, Math.max(1, wordCount)));
+      onWordChar?.(charIndex);
     };
+
     utter.onend = () => {
       if (readTokenRef.current !== token) return;
-      setSpeechState("idle");
-      setActiveItem(-1);
-      onDone?.();
+      if (wordTimerRef.current) {
+        window.clearInterval(wordTimerRef.current);
+        wordTimerRef.current = null;
+      }
+      setTypedWordCount(words.length);
+      onDone();
     };
+
     utter.onerror = () => {
       if (readTokenRef.current !== token) return;
+      if (wordTimerRef.current) {
+        window.clearInterval(wordTimerRef.current);
+        wordTimerRef.current = null;
+      }
       setSpeechState("idle");
     };
+
     utterRef.current = utter;
     window.speechSynthesis.speak(utter);
+  }, [selectedVoice, speed, supported]);
+
+  const startReading = useCallback((text: string, onDone?: () => void) => {
+    if (!supported) return;
+    clearTimers();
+    const token = readTokenRef.current + 1;
+    readTokenRef.current = token;
+    window.speechSynthesis.cancel();
     setSpeechState("playing");
-  }, [current, selectedVoice, speed, supported]);
+
+    // 1. Mindmap slide: zoom into each card while reading, zoom out between cards.
+    if (current?.mindmap) {
+      const cards = flattenMindmapCards(current.mindmap as Parameters<typeof flattenMindmapCards>[0]);
+      if (cards.length > 0) {
+        const readCardAt = (idx: number) => {
+          if (readTokenRef.current !== token) return;
+          if (idx >= cards.length) {
+            setActiveMindmapKey(null);
+            setSpeechState("idle");
+            stepTimerRef.current = window.setTimeout(() => {
+              if (readTokenRef.current === token) onDone?.();
+            }, 500);
+            return;
+          }
+          const card = cards[idx];
+          const cardText = card.info ? `${card.label}: ${card.info}` : card.label;
+          const spokenText = idx === 0 && customEntry.trim() ? `${customEntry.trim()}. ${cardText}` : cardText;
+          setActiveMindmapKey(card.key);
+          setActiveLineText(cardText);
+          setActiveLineKey(`${current.id}-card-${idx}`);
+
+          // Brief pause so the zoom-in animation settles before speaking.
+          stepTimerRef.current = window.setTimeout(() => {
+            if (readTokenRef.current !== token) return;
+            speakUtteranceWithWordTracking(spokenText, token, () => {
+              if (readTokenRef.current !== token) return;
+              // Auto zoom out, then move to next card.
+              setActiveMindmapKey(null);
+              stepTimerRef.current = window.setTimeout(() => readCardAt(idx + 1), 550);
+            });
+          }, 320);
+        };
+        readCardAt(0);
+        return;
+      }
+    }
+
+    // 2. Read Like a Pro mode on text/bullet slides: read one line at a time with heading flash + word typing.
+    if (proMode && slideLines.length > 0) {
+      const readLineAt = (idx: number) => {
+        if (readTokenRef.current !== token) return;
+        if (idx >= slideLines.length) {
+          setSpeechState("idle");
+          setActiveItem(-1);
+          onDone?.();
+          return;
+        }
+        const line = slideLines[idx];
+        setActiveLineText(line);
+        setActiveLineKey(`${current?.id || "slide"}-line-${idx}`);
+        setActiveItem(idx);
+        speakUtteranceWithWordTracking(line, token, () => {
+          if (readTokenRef.current !== token) return;
+          stepTimerRef.current = window.setTimeout(() => readLineAt(idx + 1), 260);
+        });
+      };
+      readLineAt(0);
+      return;
+    }
+
+    // 3. Standard slide narration
+    if (!text.trim()) {
+      setSpeechState("idle");
+      return;
+    }
+    const narratedItems = current?.steps || current?.bullets || [];
+    const itemOffsets = narratedItems.map((item) => text.toLowerCase().indexOf(item.toLowerCase()));
+    speakUtteranceWithWordTracking(
+      text,
+      token,
+      () => {
+        setSpeechState("idle");
+        setActiveItem(-1);
+        onDone?.();
+      },
+      (charIndex) => {
+        let nextItem = -1;
+        itemOffsets.forEach((offset, index) => {
+          if (offset >= 0 && charIndex >= offset) nextItem = index;
+        });
+        setActiveItem(nextItem);
+      },
+    );
+  }, [clearTimers, current, customEntry, proMode, slideLines, speakUtteranceWithWordTracking, supported]);
 
   const goToSlide = useCallback((index: number, read = true) => {
     const next = Math.min(Math.max(index, 0), Math.max(slides.length - 1, 0));
@@ -316,6 +506,25 @@ export default function CourseReader() {
         </div>
 
         <div className="flex items-center gap-1 sm:gap-2">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              const next = !proMode;
+              setProMode(next);
+              if (speechState === "playing") stopReading();
+            }}
+            className={`h-8 gap-1.5 rounded-full border px-3 text-xs font-medium transition ${
+              proMode
+                ? "border-cyan-300/60 bg-cyan-300/20 text-cyan-200 shadow-[0_0_20px_rgba(34,211,238,0.28)]"
+                : "border-white/15 bg-white/5 text-white/75 hover:bg-white/10 hover:text-white"
+            }`}
+            title="Toggle Read Like a Pro kinetic video mode"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Read Like a Pro</span>
+            <span className="sm:hidden">Pro</span>
+          </Button>
           <div className="mr-1 hidden rounded-md border border-white/10 bg-white/5 px-3 py-1.5 font-mono text-xs text-white/70 sm:block">
             {slides.length ? `${String(slideIndex + 1).padStart(2, "0")} / ${String(slides.length).padStart(2, "0")}` : "00 / 00"}
           </div>
@@ -377,8 +586,38 @@ export default function CourseReader() {
 
       <main className="absolute inset-0 z-10 flex items-center justify-center overflow-hidden p-2 sm:p-4 lg:p-6">
         {current ? (
-          <div className="w-full max-w-[1440px]" style={{ maxWidth: "min(1440px, calc((100vh - 32px) * 1.7778))" }}>
-            <LessonPresentationSlide slide={current} activeItem={activeItem} sequence={slideSequence} />
+          <div className="relative w-full max-w-[1440px]" style={{ maxWidth: "min(1440px, calc((100vh - 32px) * 1.7778))" }}>
+            {proMode && !current.mindmap ? (
+              <ProReaderView
+                eyebrow={current.eyebrow}
+                slideTitle={current.title}
+                lineText={activeLineText || current.title}
+                typedWordCount={typedWordCount}
+                isPlaying={speechState === "playing"}
+                lineKey={activeLineKey}
+              />
+            ) : (
+              <>
+                <LessonPresentationSlide
+                  slide={current}
+                  activeItem={activeItem}
+                  sequence={slideSequence}
+                  activeMindmapKey={activeMindmapKey}
+                />
+                {proMode && current.mindmap && activeLineText && (
+                  <div className="pointer-events-none absolute inset-x-4 bottom-4 z-30">
+                    <ProReaderView
+                      slideTitle={current.title}
+                      lineText={activeLineText}
+                      typedWordCount={typedWordCount}
+                      isPlaying={speechState === "playing"}
+                      lineKey={activeLineKey}
+                      compact
+                    />
+                  </div>
+                )}
+              </>
+            )}
           </div>
         ) : (
           <div className="grid h-full place-items-center px-6 text-center text-white/55">

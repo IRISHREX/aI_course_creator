@@ -104,3 +104,12 @@
   2. Fixed `LessonPresentationSlide.tsx` so mindmap visual slides do not also render the bullet grid above the mindmap, and enabled `fitHeight` scaling in `Mindmap.tsx` so the full mindmap fits inside the slide viewport without scrollbars.
   3. Updated `CourseReader.tsx` and `PlayMode.tsx` to use full-viewport slide framing with floating controls and progress/timing bar that stay visible for ~3.5s on open/interaction and then fade out.
   4. Verified local TypeScript + Vite build and pushed to `origin/production`.
+
+## Read Like a Pro Mode & Mind Map Auto-Zoom
+- **Title**: Read Like a Pro Kinetic Mode & Mind Map Auto-Zoom
+- **Requester**: IRISHREX
+- **Steps**:
+  1. Added `ProReaderView.tsx` with single-line kinetic video presentation, heading flash animation, and word-by-word typing synced to speech.
+  2. Added `flattenMindmapCards` and `activeKey` smooth auto-zoom + spotlight in `Mindmap.tsx` and wired `activeMindmapKey` through `LessonPresentationSlide.tsx`.
+  3. Updated `CourseReader.tsx` with a `Read Like a Pro` mode toggle and sequential card/line narration that auto-zooms into each mind map card, zooms out between cards, and moves to the next card.
+  4. Verified local TypeScript + Vite build and pushed to `origin/production`.

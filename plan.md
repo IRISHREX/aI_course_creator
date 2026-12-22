@@ -2,10 +2,10 @@
 
 States: `started` | `pending` | `completed` | `updated`
 
-## Plan: Play Mode Full-Screen Mindmap & Auto-Hiding Controls
+## Plan: Read Like a Pro Mode & Mind Map Auto-Zoom
 - **State**: `completed` (`updated` from previous plan)
 - **Steps**:
-  1. `completed` — Pull `production` branch and inspect `PlayMode.tsx`, `CourseReader.tsx`, `LessonPresentationSlide.tsx`, and `Mindmap.tsx`.
-  2. `completed` — Prevent bullet grid from crushing mindmap slides in `LessonPresentationSlide.tsx` and add `fitHeight` scaling in `Mindmap.tsx`.
-  3. `completed` — Make `CourseReader.tsx` and `PlayMode.tsx` full-viewport with floating controls and timing bar that auto-hide after ~3.5s.
+  1. `completed` — Create `ProReaderView.tsx` with heading flash and word-by-word typing synced with narration.
+  2. `completed` — Add `flattenMindmapCards` and smooth auto-zoom onto `activeKey` in `Mindmap.tsx` and pass `activeMindmapKey` in `LessonPresentationSlide.tsx`.
+  3. `completed` — Wire `Read Like a Pro` toggle and sequential card/line narration in `CourseReader.tsx`.
   4. `completed` — Build locally and push to `origin/production` (deploy only after user confirms).

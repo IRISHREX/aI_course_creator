@@ -300,15 +300,36 @@ function clampNodePosition(x: number, y: number, width: number, height: number) 
   };
 }
 
+export interface MindmapCard {
+  key: string;
+  label: string;
+  info: string;
+  depth: number;
+}
+
+export function flattenMindmapCards(data: Node | null | undefined): MindmapCard[] {
+  if (!data) return [];
+  return layoutMindmap(data).map((item) => ({
+    key: item.key,
+    label: cleanLabel(item.node.label),
+    info: cleanInfo(item.node),
+    depth: item.depth,
+  }));
+}
+
 function MindmapNode({
   item,
   isDragging,
+  isActive = false,
+  isDimmed = false,
   onPointerDown,
   onPointerMove,
   onPointerUp,
 }: {
   item: PositionedNode;
   isDragging: boolean;
+  isActive?: boolean;
+  isDimmed?: boolean;
   onPointerDown: (event: React.PointerEvent<HTMLDivElement>, item: PositionedNode, width: number, height: number) => void;
   onPointerMove: (event: React.PointerEvent<HTMLDivElement>, item: PositionedNode, width: number, height: number) => void;
   onPointerUp: (event: React.PointerEvent<HTMLDivElement>) => void;
@@ -320,7 +341,9 @@ function MindmapNode({
   const { width, height } = nodeSize(depth, Boolean(info));
   return (
     <div
-      className={`absolute touch-none select-none rounded-xl border p-3 text-center shadow-sm backdrop-blur-sm transition-transform duration-200 hover:z-20 hover:scale-105 ${isDragging ? "z-30 scale-105 cursor-grabbing" : "cursor-grab"}`}
+      className={`absolute touch-none select-none rounded-xl border p-3 text-center shadow-sm backdrop-blur-sm transition-all duration-500 hover:z-20 hover:scale-105 ${
+        isDragging ? "z-30 scale-105 cursor-grabbing" : isActive ? "z-30 scale-105 cursor-grab" : "cursor-grab"
+      }`}
       onPointerDown={(event) => onPointerDown(event, item, width, height)}
       onPointerMove={(event) => onPointerMove(event, item, width, height)}
       onPointerUp={onPointerUp}
@@ -330,11 +353,14 @@ function MindmapNode({
         top: y - height / 2,
         width,
         minHeight: height,
+        opacity: isDimmed ? 0.28 : 1,
         background: isRoot ? "hsl(var(--primary))" : depth === 1 ? color.bg : `linear-gradient(135deg, ${color.soft}, hsl(var(--card) / 0.88))`,
-        borderColor: isRoot ? "hsl(var(--primary-foreground) / 0.45)" : color.border,
-        boxShadow: isDragging
-          ? `0 18px 42px ${color.soft}, 0 0 0 2px ${color.border}`
-          : isRoot ? "0 0 30px hsl(var(--primary) / 0.35)" : `0 0 ${depth === 1 ? 26 : 14}px ${color.soft}`,
+        borderColor: isActive ? "#67e8f9" : isRoot ? "hsl(var(--primary-foreground) / 0.45)" : color.border,
+        boxShadow: isActive
+          ? "0 0 0 3px rgba(103, 232, 249, 0.85), 0 0 42px rgba(34, 211, 238, 0.55)"
+          : isDragging
+            ? `0 18px 42px ${color.soft}, 0 0 0 2px ${color.border}`
+            : isRoot ? "0 0 30px hsl(var(--primary) / 0.35)" : `0 0 ${depth === 1 ? 26 : 14}px ${color.soft}`,
       }}
     >
       {!isRoot && (
@@ -351,7 +377,7 @@ function MindmapNode({
       </div>
       {info && (
         <div
-          className="mt-1 line-clamp-3 text-[9.5px] leading-[1.25]"
+          className={`mt-1 text-[9.5px] leading-[1.25] ${isActive ? "" : "line-clamp-3"}`}
           style={{ color: isRoot ? "hsl(var(--primary-foreground) / 0.78)" : depth === 1 ? color.text : "hsl(var(--muted-foreground))" }}
         >
           {info}
@@ -366,11 +392,13 @@ export function Mindmap({
   exportMode = false,
   fitView = false,
   fitHeight = false,
+  activeKey = null,
 }: {
   data: Node | null | undefined;
   exportMode?: boolean;
   fitView?: boolean;
   fitHeight?: boolean;
+  activeKey?: string | null;
 }) {
   const storageKey = useMemo(() => storageKeyForMindmap(data), [data]);
   const basePositioned = useMemo(() => data ? layoutMindmap(data) : [], [data]);
@@ -458,7 +486,15 @@ export function Mindmap({
   if (!data) return null;
   const branches = data.children || [];
   const byKey = new Map(positioned.map((item) => [item.key, item]));
+  const activeTarget = activeKey ? byKey.get(activeKey) : undefined;
   const scale = computeScale();
+  const zoomFactor = activeTarget
+    ? Math.min(2.45, Math.max(1.65, 1.95 / Math.max(scale, 0.45)))
+    : 1;
+  const zoomTransform = activeTarget
+    ? `scale(${zoomFactor}) translate(${(CANVAS.cx - activeTarget.x) * scale}px, ${(CANVAS.cy - activeTarget.y) * scale}px)`
+    : "scale(1) translate(0px, 0px)";
+
   return (
     <div
       ref={containerRef}
@@ -471,9 +507,17 @@ export function Mindmap({
     >
       {branches.length > 0 ? (
         <div
-          className="relative mx-auto"
+          className="relative mx-auto overflow-hidden"
           style={{ width: CANVAS.width * scale, height: CANVAS.height * scale, minWidth: fitView ? undefined : CANVAS.width }}
         >
+          <div
+            className="h-full w-full"
+            style={{
+              transform: zoomTransform,
+              transformOrigin: "center center",
+              transition: "transform 650ms cubic-bezier(0.22, 1, 0.36, 1)",
+            }}
+          >
           <div
             className="relative"
             style={{ width: CANVAS.width, height: CANVAS.height, transform: `scale(${scale})`, transformOrigin: "top left" }}
@@ -533,11 +577,14 @@ export function Mindmap({
                 key={item.key}
                 item={item}
                 isDragging={draggingKey === item.key}
+                isActive={Boolean(activeKey && item.key === activeKey)}
+                isDimmed={Boolean(activeKey && item.key !== activeKey)}
                 onPointerDown={handlePointerDown}
                 onPointerMove={handlePointerMove}
                 onPointerUp={handlePointerUp}
               />
             ))}
+          </div>
           </div>
         </div>
       ) : (
