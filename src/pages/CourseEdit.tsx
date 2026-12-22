@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentProps, type DragEvent } from "react";
+import { useEffect, useRef, useState, type ComponentProps, type DragEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useIsAdmin } from "@/hooks/useAdmin";
 import { useCourseBySlug } from "@/hooks/useCourses";
@@ -143,6 +143,8 @@ export default function CourseEdit() {
   const [generating, setGenerating] = useState<string | null>(null);
   const [failedTopicIds, setFailedTopicIds] = useState<string[]>([]);
   const [batchRunning, setBatchRunning] = useState(false);
+  const [stoppingBatch, setStoppingBatch] = useState(false);
+  const stopBatchRef = useRef(false);
   const [reDocsUrl, setReDocsUrl] = useState("");
   const [reRawText, setReRawText] = useState("");
   const [resetLessons, setResetLessons] = useState(true);
@@ -406,10 +408,23 @@ export default function CourseEdit() {
     } finally { setGenerating(null); }
   };
 
+  const stopGeneration = () => {
+    stopBatchRef.current = true;
+    setStoppingBatch(true);
+    toast.info("Stopping generation…");
+  };
+
   const generateTopicBatch = async (items: typeof topics, successMessage: string) => {
+    stopBatchRef.current = false;
+    setStoppingBatch(false);
     setBatchRunning(true);
     let completed = 0;
+    let stopped = false;
     for (const t of items) {
+      if (stopBatchRef.current) {
+        stopped = true;
+        break;
+      }
       setGenerating(t.id);
       setFailedTopicIds((prev) => prev.filter((id) => id !== t.id));
       try {
@@ -429,12 +444,20 @@ export default function CourseEdit() {
         }
         toast.error(`Failed: ${t.title}`);
       }
+      if (stopBatchRef.current) {
+        stopped = true;
+        break;
+      }
     }
     setGenerating(null);
     setBatchRunning(false);
+    setStoppingBatch(false);
+    stopBatchRef.current = false;
     if (completed) {
       await refreshTopics();
-      toast.success(successMessage);
+      toast.success(stopped ? `Stopped (${completed} lesson${completed === 1 ? "" : "s"} generated)` : successMessage);
+    } else if (stopped) {
+      toast.info("Generation stopped");
     } else {
       toast.info("No lessons were generated");
     }
@@ -916,6 +939,19 @@ export default function CourseEdit() {
               {pending > 0 && (
                 <Button onClick={() => generateAllRemaining()} variant="hero" size="sm" disabled={batchRunning}>
                   {batchRunning ? <><Loader2 className="h-4 w-4 mr-1 animate-spin" /> Generating…</> : <><Zap className="h-4 w-4 mr-1" /> Generate all remaining</>}
+                </Button>
+              )}
+              {(batchRunning || generating) && (
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  onClick={stopGeneration}
+                  disabled={stoppingBatch}
+                  title="Stop batch generation"
+                >
+                  <Square className="h-3.5 w-3.5 mr-1 fill-current" />
+                  {stoppingBatch ? "Stopping…" : "Stop"}
                 </Button>
               )}
             </div>
