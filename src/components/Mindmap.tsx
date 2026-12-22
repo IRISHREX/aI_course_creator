@@ -13,22 +13,24 @@ function loadMermaid() {
       const mermaid = module.default;
       mermaid.initialize({
         startOnLoad: false,
+        suppressErrorRendering: true,
         theme: "base",
         securityLevel: "loose",
         fontFamily: "inherit",
         themeVariables: {
           background: "transparent",
-          primaryColor: "#67e8f9",
-          primaryTextColor: "#06121a",
-          primaryBorderColor: "#22d3ee",
-          secondaryColor: "#c084fc",
-          secondaryTextColor: "#14051f",
-          secondaryBorderColor: "#a855f7",
-          tertiaryColor: "#86efac",
-          tertiaryTextColor: "#04130a",
-          tertiaryBorderColor: "#22c55e",
-          lineColor: "#94a3b8",
-          textColor: "#f8fafc",
+          primaryColor: "#e0f2fe",
+          primaryTextColor: "#0f172a",
+          primaryBorderColor: "#0284c7",
+          secondaryColor: "#ede9fe",
+          secondaryTextColor: "#1e1b4b",
+          secondaryBorderColor: "#7c3aed",
+          tertiaryColor: "#dcfce7",
+          tertiaryTextColor: "#052e16",
+          tertiaryBorderColor: "#16a34a",
+          lineColor: "#64748b",
+          textColor: "#334155",
+          edgeLabelBackground: "#f8fafc",
         },
       });
       return mermaid;
@@ -141,7 +143,8 @@ function mermaidCandidates(code: string): string[] {
     quoted,
     simplified,
     withHeader,
-  ].map((item) => item.trim()).filter(Boolean)));
+    trimmed,
+  ].filter(Boolean)));
 }
 
 function isMermaidErrorSvg(svg: string) {
@@ -540,8 +543,8 @@ export function MermaidDiagram({
     loadMermaid().then(async (mermaid) => {
       let lastError = "";
       for (const candidate of candidates) {
+        const id = "md-" + Math.random().toString(36).slice(2, 9);
         try {
-          const id = "md-" + Math.random().toString(36).slice(2, 9);
           const result = await mermaid.render(id, candidate);
           const nextSvg = result.svg || "";
           if (!nextSvg || isMermaidErrorSvg(nextSvg)) {
@@ -551,6 +554,9 @@ export function MermaidDiagram({
           return nextSvg;
         } catch (err: unknown) {
           lastError = err instanceof Error ? err.message : "Mermaid graph could not render";
+        } finally {
+          document.getElementById(`d${id}`)?.remove();
+          document.getElementById(id)?.remove();
         }
       }
       throw new Error(lastError || "Mermaid graph could not render");

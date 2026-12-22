@@ -2,9 +2,9 @@
 
 States: `started` | `pending` | `completed` | `updated`
 
-## Plan: Configurable Auto-Disable / Trial Duration
+## Plan: Fix Mermaid Graph Rendering
 - **State**: `completed` (`updated` from previous plan)
 - **Steps**:
-  1. `completed` — Add `/admin/trial-days` endpoints and auto-disable expired trial accounts in `/auth/me`.
-  2. `completed` — Add presets (`7d`, `10d`, `12d`, `15d`, `30d`, `365d`, `Custom`) in `AdminUsers.tsx`.
+  1. `completed` — Pull `production` branch and inspect `Mindmap.tsx`.
+  2. `completed` — Enable `suppressErrorRendering: true`, clean up stray DOM nodes, and prioritize sanitized Mermaid candidates.
   3. `completed` — Build locally and push to `origin/production` (deploy only after user confirms).

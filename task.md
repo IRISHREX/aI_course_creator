@@ -1,5 +1,5 @@
 # Current Tasks
 
-- [x] Add `GET /admin/trial-days`, `PUT /admin/trial-days`, and auto-disable on trial expiry in `backend`
-- [x] Add trial duration selector (`7d`, `10d`, `12d`, `15d`, `1 month`, `1 year`, `Custom`) in `AdminUsers.tsx`
-- [x] Verify `backend` & `frontend` builds locally and push to `origin/production` (awaiting user confirmation before VPS deployment)
+- [x] Pull latest `production` branch
+- [x] Fix Mermaid v11 `Syntax error in text` bomb overlay and sanitize candidates in `Mindmap.tsx`
+- [x] Verify `npx tsc --noEmit` and `npm run build` locally and push to `origin/production` (awaiting user confirmation before VPS deployment)

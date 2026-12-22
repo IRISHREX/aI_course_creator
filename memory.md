@@ -86,3 +86,12 @@
   1. Added `GET /admin/trial-days` and `PUT /admin/trial-days` in `backend/src/routes/admin.ts` and dynamic `getDefaultTrialMs()` + auto-disable on expiry in `backend/src/routes/auth.ts`.
   2. Added `7d`, `10d`, `12d`, `15d`, `1 month (30d)`, `1 year (365d)`, and `Custom days` controls in `AdminUsers.tsx`.
   3. Verified `backend` and `frontend` builds locally and pushed to `origin/production`.
+
+## 10. Mermaid Syntax Error Bomb Fix (`Mindmap.tsx`)
+- **Title**: Suppress Mermaid Bomb Overlay & Sanitize Flowchart Rendering
+- **Requester**: IRISHREX
+- **Steps**:
+  1. Pulled latest `production` branch.
+  2. Enabled `suppressErrorRendering: true` in `mermaid.initialize()` and cleaned up temporary `#d<id>` DOM nodes in `finally`.
+  3. Prioritized sanitized/simplified Mermaid candidates and improved light/dark `themeVariables` contrast.
+  4. Verified local TypeScript + Vite build and pushed to `origin/production`.
