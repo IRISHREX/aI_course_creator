@@ -17,9 +17,68 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { backendApi } from "@/integrations/api/client";
 import { toast } from "sonner";
 import { ArrowLeft, CheckCircle2, CheckSquare, Download, Edit3, FileJson, FileText, GripVertical, Languages, Layers3, Loader2, Lock, Plus, RefreshCw, Save, SearchCheck, Settings, Sparkles, Square, Tag, Trash2, Upload, X, Zap } from "lucide-react";
-import { extractTextFromFile } from "@/lib/extractText";
+import { extractTextFromFile, uint8ArrayToBase64 } from "@/lib/extractText";
 import { LESSON_LANGUAGES, languageByCode, normalizeTranslations } from "@/lib/lessonLanguages";
 import { SphericalLoader } from "@/components/SphericalLoader";
+
+type GenerationStyleId =
+  | "ai_standard"
+  | "pdf_verbatim"
+  | "simple"
+  | "explanatory"
+  | "pointwise"
+  | "story"
+  | "custom";
+
+const GENERATION_STYLES: Array<{
+  id: GenerationStyleId;
+  label: string;
+  description: string;
+  instruction: string;
+}> = [
+  {
+    id: "ai_standard",
+    label: "Generate using AI",
+    description: "Balanced AI-structured lesson with clear explanations, examples, and practice.",
+    instruction: "",
+  },
+  {
+    id: "pdf_verbatim",
+    label: "Generate as it is in the PDF",
+    description: "Stay faithful to the uploaded PDF/source wording, structure, and examples.",
+    instruction: "Follow the uploaded PDF/source material closely as written. Preserve its exact structure, definitions, examples, and wording as much as possible without inventing unrelated sections.",
+  },
+  {
+    id: "simple",
+    label: "Simple language",
+    description: "Very easy, beginner-friendly language with short sentences and everyday analogies.",
+    instruction: "Write in very simple, beginner-friendly language. Use short, clear sentences, avoid unnecessary jargon, and explain concepts with everyday analogies.",
+  },
+  {
+    id: "explanatory",
+    label: "Generate in explanatory way",
+    description: "Deep, thorough, step-by-step explanations covering the how and why.",
+    instruction: "Write in a detailed, explanatory teaching style. Break down every concept step by step, explaining the intuition, why it matters, and how it works in practice.",
+  },
+  {
+    id: "pointwise",
+    label: "Generate in point-wise",
+    description: "Concise, well-organized bullet points and numbered lists for quick revision.",
+    instruction: "Present the lesson primarily in a crisp, point-wise format using bullet points, numbered steps, and short scannable takeaways ideal for quick revision.",
+  },
+  {
+    id: "story",
+    label: "Generate like a story",
+    description: "Engaging narrative walkthrough using relatable scenarios or characters.",
+    instruction: "Teach the lesson like an engaging story. Use a relatable narrative, real-world scenario, or character-driven walkthrough to introduce and explain every concept naturally.",
+  },
+  {
+    id: "custom",
+    label: "Others",
+    description: "Write your own custom style or instructions.",
+    instruction: "",
+  },
+];
 
 type BulkLessonInput = { unit: number; title: string; summary: string };
 type ExportOptions = {
@@ -82,6 +141,7 @@ export default function CourseEdit() {
   const [tags, setTags] = useState<string[]>([]);
   const [tagInput, setTagInput] = useState("");
   const [generating, setGenerating] = useState<string | null>(null);
+  const [failedTopicIds, setFailedTopicIds] = useState<string[]>([]);
   const [batchRunning, setBatchRunning] = useState(false);
   const [reDocsUrl, setReDocsUrl] = useState("");
   const [reRawText, setReRawText] = useState("");
@@ -109,6 +169,15 @@ export default function CourseEdit() {
   const [duplicateDeleting, setDuplicateDeleting] = useState<string | null>(null);
   const [draggingTopicId, setDraggingTopicId] = useState<string | null>(null);
   const [dragOverTopicId, setDragOverTopicId] = useState<string | null>(null);
+  const [genStyle, setGenStyle] = useState<GenerationStyleId>("ai_standard");
+  const [genCustomStyle, setGenCustomStyle] = useState("");
+  const [genSettingsOpen, setGenSettingsOpen] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [sourceOpen, setSourceOpen] = useState(false);
+  const [duplicatesOpen, setDuplicatesOpen] = useState(false);
+  const [languagesOpen, setLanguagesOpen] = useState(false);
+  const activeGenStyle = GENERATION_STYLES.find((s) => s.id === genStyle) || GENERATION_STYLES[0];
+  const activeGenInstruction = genStyle === "custom" ? genCustomStyle.trim() : activeGenStyle.instruction;
   const duplicateUnitFallback = Array.from(new Set(topics.map(t => Number(t.unit)).filter(Number.isFinite))).sort((a, b) => a - b)[0] || 1;
   const units = Array.from(new Set(topics.map(t => Number(t.unit)).filter(Number.isFinite))).sort((a, b) => a - b);
   const selectedDuplicateUnits = duplicateSelectedUnits.length ? duplicateSelectedUnits : [duplicateUnitFallback];
@@ -321,13 +390,18 @@ export default function CourseEdit() {
 
   const generateOne = async (topicId: string) => {
     setGenerating(topicId);
+    setFailedTopicIds((prev) => prev.filter((id) => id !== topicId));
     try {
-      const { data, error } = await backendApi.functions.invoke("generate-lesson", { body: { topicId } });
+      const { data, error } = await backendApi.functions.invoke("generate-lesson", {
+        body: { topicId, ...(activeGenInstruction ? { customInstruction: activeGenInstruction } : {}) },
+      });
       if (error) throw error;
       if (data?.error) throw new Error(data.error);
+      setTopics((prev) => prev.map((item) => item.id === topicId ? { ...item, generation_status: "ready" } as any : item));
       toast.success("Lesson generated");
       await refreshTopics();
     } catch (e: any) {
+      setFailedTopicIds((prev) => prev.includes(topicId) ? prev : [...prev, topicId]);
       toast.error(e.message || "Generation failed");
     } finally { setGenerating(null); }
   };
@@ -336,12 +410,18 @@ export default function CourseEdit() {
     setBatchRunning(true);
     let completed = 0;
     for (const t of items) {
+      setGenerating(t.id);
+      setFailedTopicIds((prev) => prev.filter((id) => id !== t.id));
       try {
-        const { data, error } = await backendApi.functions.invoke("generate-lesson", { body: { topicId: t.id } });
+        const { data, error } = await backendApi.functions.invoke("generate-lesson", {
+          body: { topicId: t.id, ...(activeGenInstruction ? { customInstruction: activeGenInstruction } : {}) },
+        });
         if (error) throw error;
         if (data?.error) throw new Error(data.error);
         completed += 1;
+        setTopics((prev) => prev.map((item) => item.id === t.id ? { ...item, generation_status: "ready" } as any : item));
       } catch (e: any) {
+        setFailedTopicIds((prev) => prev.includes(t.id) ? prev : [...prev, t.id]);
         const message = e.message || "";
         if (message.includes("AI generation paused") || message.includes("API key") || message.includes("limit exceeded")) {
           toast.error(message);
@@ -350,6 +430,7 @@ export default function CourseEdit() {
         toast.error(`Failed: ${t.title}`);
       }
     }
+    setGenerating(null);
     setBatchRunning(false);
     if (completed) {
       await refreshTopics();
@@ -663,7 +744,22 @@ export default function CourseEdit() {
   const handleReFile = async (file: File) => {
     try {
       toast.info(`Reading ${file.name}…`);
-      const text = await extractTextFromFile(file);
+      let text = "";
+      try {
+        text = await extractTextFromFile(file);
+      } catch (localErr) {
+        if (file.name.toLowerCase().endsWith(".pdf") || file.type === "application/pdf") {
+          toast.info(`Using AI to read scanned PDF ${file.name}…`);
+          const b64 = uint8ArrayToBase64(new Uint8Array(await file.arrayBuffer()));
+          const { data, error } = await backendApi.functions.invoke("extract-pdf-text", {
+            body: { base64: b64, mimeType: file.type || "application/pdf" },
+          });
+          if (error) throw error;
+          text = String(data?.text || "");
+        } else {
+          throw localErr;
+        }
+      }
       if (!text.trim()) throw new Error("No text extracted");
       setReRawText(text);
       toast.success(`Extracted ${text.length.toLocaleString()} characters`);
@@ -740,102 +836,204 @@ export default function CourseEdit() {
   };
 
   return (
-    <div className="container max-w-4xl py-10">
-      <Button asChild variant="ghost" size="sm" className="mb-4">
+    <div className="container max-w-4xl py-8">
+      <Button asChild variant="ghost" size="sm" className="mb-3">
         <Link to={`/course/${course.slug}`}><ArrowLeft className="h-4 w-4 mr-1" /> Back to course</Link>
       </Button>
 
-      <div className="mb-6 rounded-3xl border border-border/70 bg-background/80 p-5 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-primary/10 text-primary shadow-sm">
-              <Settings className="h-5 w-5" />
+      <div className="mb-5 rounded-2xl border border-border/70 bg-background/80 p-4 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-xl shadow-sm">
+              {emoji || "📘"}
             </div>
-            <div>
-              <h1 className="font-display text-3xl font-bold">Manage Course</h1>
-              <p className="text-sm text-muted-foreground mt-1">Quick access to upload source, generate lessons, and clean duplicates.</p>
+            <div className="min-w-0">
+              <h1 className="font-display text-2xl font-bold truncate">{title || "Manage Course"}</h1>
+              <p className="text-xs text-muted-foreground">Compact workspace · {topics.length} lessons · {ready} ready</p>
             </div>
           </div>
-        </div>
 
-        <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          <Button asChild variant="outline" size="sm" className="justify-start gap-2">
-            <a href="#reupload-source"><Upload className="h-4 w-4" /> Upload source</a>
-          </Button>
-          <Button asChild variant="outline" size="sm" className="justify-start gap-2">
-            <a href="#duplicate-cleanup"><SearchCheck className="h-4 w-4" /> Duplicate cleanup</a>
-          </Button>
-          <Button asChild variant="outline" size="sm" className="justify-start gap-2">
-            <a href="#lesson-generation"><Sparkles className="h-4 w-4" /> Generate lessons</a>
-          </Button>
-          <Button variant="outline" size="sm" className="justify-start gap-2" onClick={() => setBulkOpen(true)}>
-            <FileText className="h-4 w-4" /> Bulk lesson input
-          </Button>
-          <Button asChild variant="outline" size="sm" className="justify-start gap-2">
-            <Link to={`/course/${course.slug}/settings`}><Edit3 className="h-4 w-4" /> Course settings</Link>
-          </Button>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setDetailsOpen(true)}>
+              <Edit3 className="h-3.5 w-3.5" /> Details
+            </Button>
+            <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setSourceOpen(true)}>
+              <Upload className="h-3.5 w-3.5" /> Source
+            </Button>
+            {topics.length > 0 && (
+              <>
+                <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setDuplicatesOpen(true)}>
+                  <SearchCheck className="h-3.5 w-3.5" /> Duplicates
+                </Button>
+                <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setLanguagesOpen(true)}>
+                  <Languages className="h-3.5 w-3.5" /> Languages
+                </Button>
+              </>
+            )}
+            <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setExportDrawerOpen(true)}>
+              <Download className="h-3.5 w-3.5" /> Export
+            </Button>
+            <Button asChild variant="ghost" size="icon" title="Course settings">
+              <Link to={`/course/${course.slug}/settings`}><Settings className="h-4 w-4" /></Link>
+            </Button>
+          </div>
         </div>
       </div>
 
       {/* Generation progress */}
       {topics.length > 0 && (
-        <div className="glass rounded-2xl p-5 mb-6">
-          <div className="flex items-center justify-between mb-2">
+        <div className="glass rounded-2xl p-4 mb-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-2.5">
             <div>
               <div className="font-display font-bold flex items-center gap-2">
-                <Sparkles className="h-4 w-4 text-primary" /> AI Generation Progress
+                <Sparkles className={`h-4 w-4 text-primary ${batchRunning || generating ? "animate-pulse" : ""}`} /> AI Generation Progress
               </div>
-              <div className="text-xs text-muted-foreground mt-0.5">
-                {ready} of {topics.length} lessons ready · {pending} pending
+              <div className="text-xs text-muted-foreground mt-0.5 flex flex-wrap items-center gap-x-1.5">
+                <span>{ready} of {topics.length} lessons ready</span>
+                <span>· {pending} pending</span>
+                {failedTopicIds.length > 0 && (
+                  <span className="text-red-500 font-medium">· {failedTopicIds.length} failed</span>
+                )}
+                <span>· Style: <span className="font-medium text-foreground">{activeGenStyle.label}</span></span>
+                {generating && (
+                  <span className="text-blue-600 font-medium">
+                    · Generating: {topics.find((t) => t.id === generating)?.title || "lesson"}…
+                  </span>
+                )}
               </div>
             </div>
-            {pending > 0 && (
-              <Button onClick={generateAllRemaining} variant="hero" size="sm" disabled={batchRunning}>
-                {batchRunning ? <><Loader2 className="h-4 w-4 mr-1 animate-spin" /> Generating…</> : <><Zap className="h-4 w-4 mr-1" /> Generate all remaining</>}
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="icon"
+                onClick={() => setGenSettingsOpen(true)}
+                title="Generation style settings"
+                aria-label="Generation style settings"
+                disabled={batchRunning}
+              >
+                <Settings className="h-4 w-4" />
               </Button>
-            )}
+              {pending > 0 && (
+                <Button onClick={() => generateAllRemaining()} variant="hero" size="sm" disabled={batchRunning}>
+                  {batchRunning ? <><Loader2 className="h-4 w-4 mr-1 animate-spin" /> Generating…</> : <><Zap className="h-4 w-4 mr-1" /> Generate all remaining</>}
+                </Button>
+              )}
+            </div>
           </div>
-          <Progress value={pct} className="h-2" />
+          <div
+            className="flex h-2.5 w-full overflow-hidden rounded-full bg-muted/60 gap-px"
+            role="progressbar"
+            aria-valuenow={pct}
+            aria-valuemin={0}
+            aria-valuemax={100}
+          >
+            {sortedTopics.map((t) => {
+              const isCurrent = generating === t.id;
+              const isFailed = failedTopicIds.includes(t.id);
+              const isDone = (t as any).generation_status === "ready";
+              const barColor = isCurrent
+                ? "bg-blue-400 animate-pulse"
+                : isFailed
+                  ? "bg-red-500"
+                  : isDone
+                    ? "bg-blue-600"
+                    : "bg-muted";
+              const stateLabel = isCurrent ? "Generating" : isFailed ? "Failed" : isDone ? "Ready" : "Pending";
+              return (
+                <div
+                  key={t.id}
+                  title={`${t.unit}.${t.order_index} ${t.title} — ${stateLabel}`}
+                  className={`flex-1 h-full transition-colors duration-300 ${barColor}`}
+                />
+              );
+            })}
+          </div>
         </div>
       )}
 
-      {topics.length > 0 && (
-        <div id="duplicate-cleanup" className="glass rounded-2xl p-5 mb-6 border border-primary/20">
-          <div className="flex items-center justify-between gap-3 flex-wrap mb-4">
-            <div>
-              <div className="font-display font-bold flex items-center gap-2">
-                <SearchCheck className="h-4 w-4 text-primary" /> Duplicate concept cleanup
+      {/* Generation Style Dialog */}
+      <Dialog open={genSettingsOpen} onOpenChange={setGenSettingsOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Settings className="h-4 w-4 text-primary" /> Generation Style
+            </DialogTitle>
+            <DialogDescription>
+              Choose how AI should write lessons when generating.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-2 max-h-[60vh] overflow-y-auto pr-1">
+            {GENERATION_STYLES.map((option) => {
+              const selected = genStyle === option.id;
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  onClick={() => setGenStyle(option.id)}
+                  className={`text-left rounded-xl border p-3 transition ${selected ? "border-primary bg-primary/10" : "border-border/70 hover:bg-muted/40"}`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium text-sm">{option.label}</span>
+                    {selected && <CheckCircle2 className="h-4 w-4 text-primary shrink-0" />}
+                  </div>
+                  <p className="text-xs text-muted-foreground mt-0.5">{option.description}</p>
+                </button>
+              );
+            })}
+            {genStyle === "custom" && (
+              <div className="pt-1">
+                <Label className="text-xs">Custom generation instructions</Label>
+                <Textarea
+                  rows={3}
+                  value={genCustomStyle}
+                  onChange={(e) => setGenCustomStyle(e.target.value)}
+                  placeholder="Describe the exact tone, format, or structure you want…"
+                  className="mt-1 text-xs"
+                />
               </div>
-              <div className="text-xs text-muted-foreground mt-0.5">
-                Compare repeated explanations across units and select which blocks to keep or delete.
-              </div>
-            </div>
-            <div className="flex flex-col gap-2">
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="font-medium">Compare units:</span>
-                <Button variant={selectedDuplicateUnits.length === units.length ? "secondary" : "outline"} size="sm" onClick={selectAllDuplicateUnits} disabled={!units.length}>
-                  All
-                </Button>
-                {units.map((unit) => (
-                  <Button
-                    key={unit}
-                    variant={selectedDuplicateUnits.includes(unit) ? "secondary" : "outline"}
-                    size="sm"
-                    onClick={() => toggleDuplicateUnit(unit)}
-                  >
-                    {unit}
-                  </Button>
-                ))}
-              </div>
-              <Button onClick={scanDuplicateConcepts} variant="hero" size="sm" disabled={duplicateScanning}>
-                {duplicateScanning ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Sparkles className="h-4 w-4 mr-1" />}
-                Scan selected units
-              </Button>
-            </div>
+            )}
           </div>
+          <DialogFooter>
+            <Button variant="hero" onClick={() => setGenSettingsOpen(false)}>Done</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
+      {/* Duplicate Cleanup Dialog */}
+      <Dialog open={duplicatesOpen} onOpenChange={setDuplicatesOpen}>
+        <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <SearchCheck className="h-4 w-4 text-primary" /> Duplicate concept cleanup
+            </DialogTitle>
+            <DialogDescription>
+              Compare repeated explanations across units and select which blocks to keep or delete.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="font-medium">Compare units:</span>
+              <Button variant={selectedDuplicateUnits.length === units.length ? "secondary" : "outline"} size="sm" onClick={selectAllDuplicateUnits} disabled={!units.length}>
+                All
+              </Button>
+              {units.map((unit) => (
+                <Button
+                  key={unit}
+                  variant={selectedDuplicateUnits.includes(unit) ? "secondary" : "outline"}
+                  size="sm"
+                  onClick={() => toggleDuplicateUnit(unit)}
+                >
+                  {unit}
+                </Button>
+              ))}
+            </div>
+            <Button onClick={scanDuplicateConcepts} variant="hero" size="sm" disabled={duplicateScanning} className="w-fit">
+              {duplicateScanning ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Sparkles className="h-4 w-4 mr-1" />}
+              Scan selected units
+            </Button>
+          </div>
           {duplicateGroups.length > 0 && (
-            <div className="space-y-3">
+            <div className="space-y-3 mt-2">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="text-xs text-muted-foreground">{duplicateGroups.length} repeated concept group{duplicateGroups.length === 1 ? "" : "s"} marked</div>
                 <Button
@@ -852,7 +1050,6 @@ export default function CourseEdit() {
                   Accept all deletions
                 </Button>
               </div>
-
               {duplicateGroups.map(group => (
                 <div key={group.id} className="rounded-xl border border-border/60 bg-background/40 p-3">
                   <div className="flex items-start justify-between gap-3 mb-2">
@@ -925,141 +1122,155 @@ export default function CourseEdit() {
               ))}
             </div>
           )}
-        </div>
-      )}
+        </DialogContent>
+      </Dialog>
 
-      <div className="glass rounded-2xl p-6 space-y-4 mb-8">
-        <div className="grid sm:grid-cols-[1fr_120px] gap-3">
-          <div>
-            <Label>Title</Label>
-            <Input value={title} onChange={e => setTitle(e.target.value)} />
-          </div>
-          <div>
-            <Label>Emoji</Label>
-            <Input value={emoji} onChange={e => setEmoji(e.target.value)} maxLength={2} className="text-center text-xl" />
-          </div>
-        </div>
-        <div>
-          <Label>Description</Label>
-          <Textarea rows={3} value={description} onChange={e => setDescription(e.target.value)} />
-        </div>
-        <div>
-          <Label className="flex items-center gap-1"><Tag className="h-3 w-3" /> Tags</Label>
-          <div className="flex flex-wrap gap-1.5 mt-2 mb-2 min-h-[28px]">
-            {tags.length === 0 && <span className="text-xs text-muted-foreground">No tags yet. Add some below.</span>}
-            {tags.map(t => (
-              <span key={t} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-primary/10 text-primary text-xs border border-primary/30">
-                #{t}
-                <button onClick={() => removeTag(t)} className="hover:text-destructive"><X className="h-3 w-3" /></button>
-              </span>
-            ))}
-          </div>
-          <div className="flex gap-2">
-            <Input
-              value={tagInput}
-              onChange={e => setTagInput(e.target.value)}
-              onKeyDown={e => { if (e.key === "Enter" || e.key === ",") { e.preventDefault(); addTag(); } }}
-              placeholder="Add a tag and press Enter (e.g. networking, beginner, ignou)"
-            />
-            <Button type="button" variant="neon" onClick={addTag}><Plus className="h-4 w-4" /></Button>
-          </div>
-          <p className="text-[10px] text-muted-foreground mt-1">Click Save course to persist tag changes.</p>
-        </div>
-        <div className="flex gap-2 flex-wrap">
-          <Button onClick={saveCourse} variant="hero"><Save className="h-4 w-4 mr-1" /> Save course</Button>
-          <Drawer open={exportDrawerOpen} onOpenChange={setExportDrawerOpen}>
-            <DrawerTrigger asChild>
-              <Button variant="neon" aria-label="Download course" title="Download course">
-                <Download className="h-4 w-4 mr-1" />
-                Download
-              </Button>
-            </DrawerTrigger>
-            <DrawerContent>
-              <div className="mx-auto w-full max-w-md p-4">
-                <DrawerHeader className="px-0 text-left">
-                  <DrawerTitle>Download course</DrawerTitle>
-                  <DrawerDescription>
-                    Export all lesson content, quizzes, and tagged PYQs.
-                  </DrawerDescription>
-                </DrawerHeader>
-                <div className="grid gap-3 pb-3">
-                  <div className="grid gap-3 rounded-md border border-border/70 p-3">
-                    <Label className="text-xs font-semibold">Include content</Label>
-                    <label className="flex items-center gap-2 text-sm">
-                      <Checkbox checked={exportOptions.includeImages} onCheckedChange={(checked) => setExportOption("includeImages", Boolean(checked))} />
-                      Images
-                    </label>
-                    <label className="flex items-center gap-2 text-sm">
-                      <Checkbox checked={exportOptions.includeGraphs} onCheckedChange={(checked) => setExportOption("includeGraphs", Boolean(checked))} />
-                      Graphs and charts
-                    </label>
-                    <label className="flex items-center gap-2 text-sm">
-                      <Checkbox checked={exportOptions.includeCode} onCheckedChange={(checked) => setExportOption("includeCode", Boolean(checked))} />
-                      Code blocks
-                    </label>
-                  </div>
-                  <Button onClick={() => exportCourse("docs")} variant="hero" disabled={exporting} className="justify-start gap-2">
-                    {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />}
-                    Download as Google Docs
-                  </Button>
-                  <Button onClick={() => exportCourse("pdf")} variant="outline" disabled={exporting} className="justify-start gap-2">
-                    {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileJson className="h-4 w-4" />}
-                    Download as PDF
-                  </Button>
-                </div>
+      {/* Course Details Dialog */}
+      <Dialog open={detailsOpen} onOpenChange={setDetailsOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Course details</DialogTitle>
+            <DialogDescription>Edit course title, emoji, description, and tags.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="grid sm:grid-cols-[1fr_100px] gap-3">
+              <div>
+                <Label>Title</Label>
+                <Input value={title} onChange={e => setTitle(e.target.value)} />
               </div>
-            </DrawerContent>
-          </Drawer>
-        </div>
-      </div>
-
-      {/* Re-upload source */}
-      <div id="reupload-source" className="glass rounded-2xl p-6 mb-8 border border-primary/20">
-        <div className="flex items-center gap-2 mb-1">
-          <RefreshCw className="h-5 w-5 text-primary" />
-          <div className="font-display font-bold text-lg">Re-upload source</div>
-        </div>
-        <p className="text-xs text-muted-foreground mb-4">
-          Replace this course's source material. Useful when the original Google Docs upload failed or the document changed. The function retries the fetch up to 3 times.
-        </p>
-
-        <Label className="text-xs flex items-center gap-1"><FileText className="h-3 w-3" /> Google Docs URL (shared as "Anyone with the link")</Label>
-        <Input value={reDocsUrl} onChange={e => setReDocsUrl(e.target.value)} placeholder="https://docs.google.com/document/d/..." className="mt-1" />
-
-        <div className="my-3 text-center text-xs text-muted-foreground">— or —</div>
-
-        <Label className="text-xs">Upload .txt / .md / .pdf / .docx</Label>
-        <Input type="file" accept=".txt,.md,.pdf,.docx" onChange={e => e.target.files?.[0] && handleReFile(e.target.files[0])} className="mt-1" />
-
-        <div className="my-3 text-center text-xs text-muted-foreground">— or —</div>
-
-        <Label className="text-xs">Paste raw text</Label>
-        <Textarea rows={5} value={reRawText} onChange={e => setReRawText(e.target.value)} placeholder="Paste new course material here…" className="mt-1 font-mono text-xs" />
-
-        <label className="flex items-center gap-2 mt-4 text-sm cursor-pointer">
-          <input type="checkbox" checked={resetLessons} onChange={e => setResetLessons(e.target.checked)} className="h-4 w-4 accent-primary" />
-          Reset all lessons and re-run AI generation with the new source
-        </label>
-
-        <Button onClick={reuploadSource} variant="hero" disabled={reUploading || batchRunning} className="w-full mt-4">
-          {reUploading ? <><Loader2 className="h-4 w-4 mr-1 animate-spin" /> Re-uploading…</> : <><Upload className="h-4 w-4 mr-1" /> Re-upload source{resetLessons ? " & regenerate" : ""}</>}
-        </Button>
-      </div>
-
-      {topics.length > 0 && (
-        <div className="glass rounded-2xl p-5 mb-6 border border-primary/20">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div>
-              <div className="font-display font-bold flex items-center gap-2">
-                <Languages className="h-4 w-4 text-primary" /> Course language generation
-              </div>
-              <div className="text-xs text-muted-foreground mt-0.5">
-                {translatedCount} of {topics.length} lessons have {selectedLanguage.label} language · {missingTranslationCount} missing
+              <div>
+                <Label>Emoji</Label>
+                <Input value={emoji} onChange={e => setEmoji(e.target.value)} maxLength={2} className="text-center text-xl" />
               </div>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
+            <div>
+              <Label>Description</Label>
+              <Textarea rows={3} value={description} onChange={e => setDescription(e.target.value)} />
+            </div>
+            <div>
+              <Label className="flex items-center gap-1"><Tag className="h-3 w-3" /> Tags</Label>
+              <div className="flex flex-wrap gap-1.5 mt-2 mb-2 min-h-[24px]">
+                {tags.length === 0 && <span className="text-xs text-muted-foreground">No tags yet.</span>}
+                {tags.map(t => (
+                  <span key={t} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-primary/10 text-primary text-xs border border-primary/30">
+                    #{t}
+                    <button onClick={() => removeTag(t)} className="hover:text-destructive"><X className="h-3 w-3" /></button>
+                  </span>
+                ))}
+              </div>
+              <div className="flex gap-2">
+                <Input
+                  value={tagInput}
+                  onChange={e => setTagInput(e.target.value)}
+                  onKeyDown={e => { if (e.key === "Enter" || e.key === ",") { e.preventDefault(); addTag(); } }}
+                  placeholder="Add a tag and press Enter"
+                />
+                <Button type="button" variant="neon" onClick={addTag}><Plus className="h-4 w-4" /></Button>
+              </div>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setDetailsOpen(false)}>Close</Button>
+            <Button onClick={async () => { await saveCourse(); setDetailsOpen(false); }} variant="hero"><Save className="h-4 w-4 mr-1" /> Save course</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Export Drawer */}
+      <Drawer open={exportDrawerOpen} onOpenChange={setExportDrawerOpen}>
+        <DrawerContent>
+          <div className="mx-auto w-full max-w-md p-4">
+            <DrawerHeader className="px-0 text-left">
+              <DrawerTitle>Download course</DrawerTitle>
+              <DrawerDescription>
+                Export all lesson content, quizzes, and tagged PYQs.
+              </DrawerDescription>
+            </DrawerHeader>
+            <div className="grid gap-3 pb-3">
+              <div className="grid gap-3 rounded-md border border-border/70 p-3">
+                <Label className="text-xs font-semibold">Include content</Label>
+                <label className="flex items-center gap-2 text-sm">
+                  <Checkbox checked={exportOptions.includeImages} onCheckedChange={(checked) => setExportOption("includeImages", Boolean(checked))} />
+                  Images
+                </label>
+                <label className="flex items-center gap-2 text-sm">
+                  <Checkbox checked={exportOptions.includeGraphs} onCheckedChange={(checked) => setExportOption("includeGraphs", Boolean(checked))} />
+                  Graphs and charts
+                </label>
+                <label className="flex items-center gap-2 text-sm">
+                  <Checkbox checked={exportOptions.includeCode} onCheckedChange={(checked) => setExportOption("includeCode", Boolean(checked))} />
+                  Code blocks
+                </label>
+              </div>
+              <Button onClick={() => exportCourse("docs")} variant="hero" disabled={exporting} className="justify-start gap-2">
+                {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />}
+                Download as Google Docs
+              </Button>
+              <Button onClick={() => exportCourse("pdf")} variant="outline" disabled={exporting} className="justify-start gap-2">
+                {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileJson className="h-4 w-4" />}
+                Download as PDF
+              </Button>
+            </div>
+          </div>
+        </DrawerContent>
+      </Drawer>
+
+      {/* Re-upload Source Dialog */}
+      <Dialog open={sourceOpen} onOpenChange={setSourceOpen}>
+        <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <RefreshCw className="h-4 w-4 text-primary" /> Re-upload source
+            </DialogTitle>
+            <DialogDescription>
+              Replace this course's source material from a URL, file, or raw text.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div>
+              <Label className="text-xs flex items-center gap-1"><FileText className="h-3 w-3" /> Google Docs / PDF URL</Label>
+              <Input value={reDocsUrl} onChange={e => setReDocsUrl(e.target.value)} placeholder="https://docs.google.com/document/d/..." className="mt-1" />
+            </div>
+            <div className="text-center text-xs text-muted-foreground">— or —</div>
+            <div>
+              <Label className="text-xs">Upload .txt / .md / .pdf / .docx</Label>
+              <Input type="file" accept=".txt,.md,.pdf,.docx" onChange={e => e.target.files?.[0] && handleReFile(e.target.files[0])} className="mt-1" />
+            </div>
+            <div className="text-center text-xs text-muted-foreground">— or —</div>
+            <div>
+              <Label className="text-xs">Paste raw text</Label>
+              <Textarea rows={4} value={reRawText} onChange={e => setReRawText(e.target.value)} placeholder="Paste new course material here…" className="mt-1 font-mono text-xs" />
+            </div>
+            <label className="flex items-center gap-2 pt-1 text-sm cursor-pointer">
+              <input type="checkbox" checked={resetLessons} onChange={e => setResetLessons(e.target.checked)} className="h-4 w-4 accent-primary" />
+              Reset all lessons and re-run AI generation with the new source
+            </label>
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setSourceOpen(false)}>Cancel</Button>
+            <Button onClick={async () => { await reuploadSource(); setSourceOpen(false); }} variant="hero" disabled={reUploading || batchRunning}>
+              {reUploading ? <><Loader2 className="h-4 w-4 mr-1 animate-spin" /> Re-uploading…</> : <><Upload className="h-4 w-4 mr-1" /> Re-upload{resetLessons ? " & regenerate" : ""}</>}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Course Language Dialog */}
+      <Dialog open={languagesOpen} onOpenChange={setLanguagesOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Languages className="h-4 w-4 text-primary" /> Course language generation
+            </DialogTitle>
+            <DialogDescription>
+              {translatedCount} of {topics.length} lessons have {selectedLanguage.label} · {missingTranslationCount} missing
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div>
+              <Label className="text-xs">Target language</Label>
               <Select value={translationLanguage} onValueChange={setTranslationLanguage}>
-                <SelectTrigger className="w-[190px]">
+                <SelectTrigger className="mt-1">
                   <SelectValue placeholder="Language" />
                 </SelectTrigger>
                 <SelectContent>
@@ -1070,38 +1281,38 @@ export default function CourseEdit() {
                   ))}
                 </SelectContent>
               </Select>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={translateMissingLessons}
-                disabled={!missingTranslationCount || translatingCourse || batchRunning || bulkBusy}
-              >
-                {translatingCourse ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Languages className="h-4 w-4 mr-1" />}
-                Generate missing
-              </Button>
-              <Button
-                variant="hero"
-                size="sm"
-                onClick={translateSelectedLessons}
-                disabled={!selectedTopics.length || translatingCourse || batchRunning || bulkBusy}
-              >
-                {translatingCourse ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Sparkles className="h-4 w-4 mr-1" />}
-                Generate selected
-              </Button>
+            </div>
+            <div>
+              <Label className="text-xs">Optional language instruction</Label>
+              <Textarea
+                rows={2}
+                value={translationPrompt}
+                onChange={(e) => setTranslationPrompt(e.target.value)}
+                placeholder="Example: keep key technical terms in English with translated explanations"
+                className="mt-1 text-xs"
+              />
             </div>
           </div>
-          <div className="mt-3">
-            <Label className="text-xs">Optional language instruction</Label>
-            <Textarea
-              rows={2}
-              value={translationPrompt}
-              onChange={(e) => setTranslationPrompt(e.target.value)}
-              placeholder="Example: keep key technical terms in English with translated explanations"
-              className="mt-1 text-xs"
-            />
-          </div>
-        </div>
-      )}
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button
+              variant="outline"
+              onClick={translateMissingLessons}
+              disabled={!missingTranslationCount || translatingCourse || batchRunning || bulkBusy}
+            >
+              {translatingCourse ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Languages className="h-4 w-4 mr-1" />}
+              Generate missing
+            </Button>
+            <Button
+              variant="hero"
+              onClick={translateSelectedLessons}
+              disabled={!selectedTopics.length || translatingCourse || batchRunning || bulkBusy}
+            >
+              {translatingCourse ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Sparkles className="h-4 w-4 mr-1" />}
+              Generate selected
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <div id="lesson-generation" className="flex items-center justify-between mb-4 flex-wrap gap-3">
         <div>
@@ -1232,8 +1443,12 @@ export default function CourseEdit() {
                     <div className="text-[10px] text-muted-foreground">{blockCount} blocks</div>
                   </td>
                   <td className="p-3">
-                    {isReady ? (
-                      <span className="inline-flex items-center gap-1 text-xs text-primary"><CheckCircle2 className="h-3 w-3" /> Ready</span>
+                    {isGen ? (
+                      <span className="inline-flex items-center gap-1 text-xs text-blue-600 font-medium"><Loader2 className="h-3 w-3 animate-spin" /> Generating…</span>
+                    ) : failedTopicIds.includes(t.id) ? (
+                      <span className="inline-flex items-center gap-1 text-xs text-red-500 font-medium">✕ Failed</span>
+                    ) : isReady ? (
+                      <span className="inline-flex items-center gap-1 text-xs text-blue-600"><CheckCircle2 className="h-3 w-3" /> Ready</span>
                     ) : (
                       <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">⏳ Pending</span>
                     )}

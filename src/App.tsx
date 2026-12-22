@@ -8,6 +8,7 @@ import { AuthProvider } from "@/hooks/useAuth";
 import { ThemeProvider } from "@/hooks/useTheme";
 import { TopNav } from "@/components/TopNav";
 import { SphericalLoader } from "@/components/SphericalLoader";
+import { AiUsageWidget } from "@/components/AiUsageWidget";
 
 const AdminLayout = lazy(() => import("@/components/AdminLayout").then((module) => ({ default: module.AdminLayout })));
 const Index = lazy(() => import("./pages/Index"));
@@ -43,6 +44,7 @@ const Content = () => {
     <ThemeProvider>
       <div className="min-h-screen flex flex-col bg-background">
         <TopNav />
+        <AiUsageWidget />
         <main className="flex-1">
           <Suspense fallback={<PageFallback />}>
             <Routes>

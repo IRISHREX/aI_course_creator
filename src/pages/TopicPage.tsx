@@ -487,13 +487,13 @@ export default function TopicPage() {
         </div>
       )}
 
-      <div className="mb-5 grid gap-2 rounded-2xl border border-white/10 bg-white/5 p-2 shadow-xl shadow-black/10 backdrop-blur-xl sm:grid-cols-2">
+      <div className="mb-5 grid gap-2 rounded-2xl border border-border/70 bg-card/90 p-2 shadow-sm backdrop-blur-xl sm:grid-cols-2">
         {neighbors.prev ? (
           <Button
             type="button"
             variant="ghost"
             onClick={() => nav(`${linkPrefix}/topic/${neighbors.prev!.slug}`)}
-            className="min-w-0 justify-start bg-white/10 text-white/90 hover:bg-white/15"
+            className="min-w-0 justify-start border border-border/60 bg-muted/50 text-foreground hover:bg-primary/10 hover:text-primary"
           >
               <ArrowLeft className="mr-2 h-4 w-4 shrink-0" />
               <span className="truncate">Previous lesson: {neighbors.prev.title}</span>
@@ -507,7 +507,7 @@ export default function TopicPage() {
             type="button"
             variant="ghost"
             onClick={() => nav(`${linkPrefix}/topic/${neighbors.next!.slug}`)}
-            className="min-w-0 justify-start bg-white/10 text-white/90 hover:bg-white/15 sm:justify-end"
+            className="min-w-0 justify-start border border-border/60 bg-muted/50 text-foreground hover:bg-primary/10 hover:text-primary sm:justify-end"
           >
               <span className="truncate">Next lesson: {neighbors.next.title}</span>
               <ArrowRight className="ml-2 h-4 w-4 shrink-0" />
@@ -609,7 +609,7 @@ export default function TopicPage() {
             disabled={!canGoPrevious}
             onClick={goPreviousPage}
             aria-label={pageIdx > 0 ? "Previous page" : "Previous lesson"}
-            className="fixed left-1 top-1/2 z-40 h-11 w-11 -translate-y-1/2 rounded-full border border-white/10 bg-background/25 text-white/55 shadow-lg shadow-black/10 backdrop-blur-md transition hover:bg-primary/10 hover:text-primary disabled:pointer-events-none disabled:opacity-15 sm:left-5 sm:h-14 sm:w-14 sm:border-white/15 sm:bg-background/70 sm:text-white/90 sm:shadow-2xl sm:shadow-black/20 sm:backdrop-blur-xl"
+            className="fixed left-1 top-1/2 z-40 h-11 w-11 -translate-y-1/2 rounded-full border border-border/70 bg-background/85 text-foreground shadow-lg shadow-black/10 backdrop-blur-md transition hover:border-primary/40 hover:bg-primary/10 hover:text-primary disabled:pointer-events-none disabled:opacity-25 sm:left-5 sm:h-14 sm:w-14 sm:bg-background/90 sm:shadow-xl"
           >
             <ArrowLeft className="h-6 w-6" />
           </Button>
@@ -619,7 +619,7 @@ export default function TopicPage() {
             disabled={!canGoNext}
             onClick={goNextPage}
             aria-label={pageIdx < pages.length - 1 ? "Next page" : "Next lesson"}
-            className="fixed right-1 top-1/2 z-40 h-11 w-11 -translate-y-1/2 rounded-full border border-white/10 bg-background/25 text-white/55 shadow-lg shadow-black/10 backdrop-blur-md transition hover:bg-primary/10 hover:text-primary disabled:pointer-events-none disabled:opacity-15 sm:right-5 sm:h-14 sm:w-14 sm:border-white/15 sm:bg-background/70 sm:text-white/90 sm:shadow-2xl sm:shadow-black/20 sm:backdrop-blur-xl"
+            className="fixed right-1 top-1/2 z-40 h-11 w-11 -translate-y-1/2 rounded-full border border-border/70 bg-background/85 text-foreground shadow-lg shadow-black/10 backdrop-blur-md transition hover:border-primary/40 hover:bg-primary/10 hover:text-primary disabled:pointer-events-none disabled:opacity-25 sm:right-5 sm:h-14 sm:w-14 sm:bg-background/90 sm:shadow-xl"
           >
             <ArrowRight className="h-6 w-6" />
           </Button>

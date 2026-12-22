@@ -6,10 +6,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { backendApi } from "@/integrations/api/client";
 import { toast } from "sonner";
-import { ArrowLeft, FileText, Sparkles, Upload, Lock } from "lucide-react";
-import { extractTextFromFile } from "@/lib/extractText";
+import { ArrowLeft, Check, FileText, Loader2, Lock, Settings, Sparkles, Upload, X } from "lucide-react";
+import { extractTextFromFile, uint8ArrayToBase64 } from "@/lib/extractText";
 
 const API_URL = (import.meta.env.VITE_API_URL || "https://ai-course-creator-be.onrender.com").replace(/\/$/, "");
 const TOKEN_KEY = "ignouprep.auth.token";
@@ -83,10 +84,14 @@ async function apiCall(path: string, init: RequestInit = {}) {
 export default function AdminUpload() {
   const { isAdmin, loading } = useIsAdmin();
   const nav = useNavigate();
+  const [uploadMode, setUploadMode] = useState<"ai" | "manual">("ai");
   const [title, setTitle] = useState("");
   const [emoji, setEmoji] = useState("📘");
   const [docsUrl, setDocsUrl] = useState("");
   const [rawText, setRawText] = useState("");
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [suggestingMeta, setSuggestingMeta] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [busy, setBusy] = useState(false);
 
   const [manualTitle, setManualTitle] = useState("");
@@ -107,13 +112,53 @@ export default function AdminUpload() {
     </div>
   );
 
+  const clearSelectedFile = () => {
+    setSelectedFile(null);
+    setRawText("");
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+
   const handleFile = async (file: File) => {
+    setSelectedFile(file);
     try {
       toast.info(`Reading ${file.name}…`);
-      const text = await extractTextFromFile(file);
+      let text = "";
+      try {
+        text = await extractTextFromFile(file);
+      } catch (localErr) {
+        if (file.name.toLowerCase().endsWith(".pdf") || file.type === "application/pdf") {
+          toast.info(`Using AI to read scanned PDF ${file.name}…`);
+          const b64 = uint8ArrayToBase64(new Uint8Array(await file.arrayBuffer()));
+          const { data, error } = await backendApi.functions.invoke("extract-pdf-text", {
+            body: { base64: b64, mimeType: file.type || "application/pdf" },
+          });
+          if (error) throw error;
+          text = String(data?.text || "");
+        } else {
+          throw localErr;
+        }
+      }
       if (!text.trim()) throw new Error("No text extracted");
       setRawText(text);
       toast.success(`Extracted ${text.length.toLocaleString()} characters from ${file.name}`);
+
+      setSuggestingMeta(true);
+      try {
+        const { data: meta } = await backendApi.functions.invoke("suggest-course-meta", {
+          body: { text, fileName: file.name },
+        });
+        if (meta?.title) {
+          setTitle((prev) => prev.trim() ? prev : meta.title);
+          setManualTitle((prev) => prev.trim() ? prev : meta.title);
+        }
+        if (meta?.emoji) {
+          setEmoji(meta.emoji);
+        }
+      } catch {
+        // Best-effort title/emoji suggestion; ignore if AI key isn't configured yet.
+      } finally {
+        setSuggestingMeta(false);
+      }
     } catch (e: unknown) {
       toast.error(errorMessage(e, "Could not read file"));
     }
@@ -327,49 +372,96 @@ export default function AdminUpload() {
       <Button asChild variant="ghost" size="sm" className="mb-4">
         <Link to="/courses"><ArrowLeft className="h-4 w-4 mr-1" /> Courses</Link>
       </Button>
-      <h1 className="font-display text-3xl md:text-4xl font-bold mb-2">Upload <span className="text-gradient">New Course</span></h1>
-      <p className="text-muted-foreground mb-8">AI will read your document and structure it into lessons, quizzes, and visualizations.</p>
-
-      <div className="space-y-5">
-        <div className="grid sm:grid-cols-[1fr_120px] gap-3">
-          <div>
-            <Label>Course title</Label>
-            <Input value={title} onChange={e => setTitle(e.target.value)} placeholder="e.g. Cloud Computing" />
-          </div>
-          <div>
-            <Label>Emoji</Label>
-            <Input value={emoji} onChange={e => setEmoji(e.target.value)} maxLength={2} className="text-center text-xl" />
-          </div>
+      <div className="flex items-start justify-between gap-4 mb-8">
+        <div>
+          <h1 className="font-display text-3xl md:text-4xl font-bold mb-2">
+            {uploadMode === "ai" ? <>Upload <span className="text-gradient">New Course</span></> : <>Manual <span className="text-gradient">Course Editor</span></>}
+          </h1>
+          <p className="text-muted-foreground">
+            {uploadMode === "ai"
+              ? "AI will read your document and structure it into lessons, quizzes, and visualizations."
+              : "Create a course directly with title, description, and a lesson index outline."}
+          </p>
         </div>
 
-        <div className="glass rounded-2xl p-5">
-          <div className="font-display font-bold flex items-center gap-2 mb-3"><FileText className="h-4 w-4 text-primary" /> Source material</div>
-
-          <Label className="text-xs">Option A — Google Docs URL (shared as "Anyone with the link")</Label>
-          <Input value={docsUrl} onChange={e => setDocsUrl(e.target.value)} placeholder="https://docs.google.com/document/d/..." className="mt-1" />
-
-          <div className="my-4 text-center text-xs text-muted-foreground">— or —</div>
-
-          <Label className="text-xs">Option B — Upload .txt / .md / .pdf</Label>
-          <Input type="file" accept=".txt,.md,.pdf,.docx" onChange={e => e.target.files?.[0] && handleFile(e.target.files[0])} className="mt-1" />
-
-          <div className="my-4 text-center text-xs text-muted-foreground">— or —</div>
-
-          <Label className="text-xs">Option C — Paste raw text</Label>
-          <Textarea rows={8} value={rawText.startsWith("__FILE__") ? "[file attached]" : rawText} onChange={e => setRawText(e.target.value)} placeholder="Paste your course material here…" className="mt-1 font-mono text-xs" />
-        </div>
-
-        <Button onClick={generate} variant="hero" size="lg" disabled={busy} className="w-full">
-          {busy ? <><Sparkles className="h-4 w-4 mr-1 animate-pulse" /> AI is structuring your course…</> : <><Upload className="h-4 w-4 mr-1" /> Generate course with AI</>}
-        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" size="icon" title="Switch upload mode" aria-label="Upload mode settings">
+              <Settings className="h-4 w-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-48">
+            <DropdownMenuLabel>Upload mode</DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={() => setUploadMode("ai")} className="flex items-center justify-between cursor-pointer">
+              <span>AI upload</span>
+              {uploadMode === "ai" && <Check className="h-4 w-4 text-primary" />}
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => setUploadMode("manual")} className="flex items-center justify-between cursor-pointer">
+              <span>Manual upload</span>
+              {uploadMode === "manual" && <Check className="h-4 w-4 text-primary" />}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
 
-      <div className="mt-12 border-t border-border pt-10 space-y-5">
-        <div>
-          <h2 className="font-display text-2xl font-bold mb-2">Manual course editor</h2>
-          <p className="text-muted-foreground">Create a course directly with title, description, and a lesson index outline.</p>
-        </div>
+      {uploadMode === "ai" ? (
+        <div className="space-y-5">
+          <div className="grid sm:grid-cols-[1fr_120px] gap-3">
+            <div>
+              <Label className="flex items-center gap-2">
+                Course title
+                {suggestingMeta && <span className="inline-flex items-center gap-1 text-xs font-normal text-muted-foreground"><Loader2 className="h-3 w-3 animate-spin" /> Suggesting…</span>}
+              </Label>
+              <Input value={title} onChange={e => setTitle(e.target.value)} placeholder="e.g. Cloud Computing" />
+            </div>
+            <div>
+              <Label>Emoji</Label>
+              <Input value={emoji} onChange={e => setEmoji(e.target.value)} maxLength={2} className="text-center text-xl" />
+            </div>
+          </div>
 
+          <div className="glass rounded-2xl p-5">
+            <div className="font-display font-bold flex items-center gap-2 mb-3"><FileText className="h-4 w-4 text-primary" /> Source material</div>
+
+            <Label className="text-xs">Option A — Google Docs URL (shared as "Anyone with the link")</Label>
+            <Input value={docsUrl} onChange={e => setDocsUrl(e.target.value)} placeholder="https://docs.google.com/document/d/..." className="mt-1" />
+
+            <div className="my-4 text-center text-xs text-muted-foreground">— or —</div>
+
+            <Label className="text-xs">Option B — Upload .txt / .md / .pdf / .docx</Label>
+            <div className="relative flex items-center mt-1">
+              <Input
+                ref={fileInputRef}
+                type="file"
+                accept=".txt,.md,.pdf,.docx"
+                onChange={e => e.target.files?.[0] && handleFile(e.target.files[0])}
+                className={selectedFile ? "pr-10" : ""}
+              />
+              {selectedFile && (
+                <button
+                  type="button"
+                  onClick={clearSelectedFile}
+                  title="Remove selected file"
+                  aria-label="Remove selected file"
+                  className="absolute right-2.5 inline-flex h-6 w-6 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+
+            <div className="my-4 text-center text-xs text-muted-foreground">— or —</div>
+
+            <Label className="text-xs">Option C — Paste raw text</Label>
+            <Textarea rows={8} value={rawText.startsWith("__FILE__") ? "[file attached]" : rawText} onChange={e => setRawText(e.target.value)} placeholder="Paste your course material here…" className="mt-1 font-mono text-xs" />
+          </div>
+
+          <Button onClick={generate} variant="hero" size="lg" disabled={busy} className="w-full">
+            {busy ? <><Sparkles className="h-4 w-4 mr-1 animate-pulse" /> AI is structuring your course…</> : <><Upload className="h-4 w-4 mr-1" /> Generate course with AI</>}
+          </Button>
+        </div>
+      ) : (
         <div className="glass rounded-2xl p-5 space-y-5">
           <div className="grid sm:grid-cols-[1fr_120px] gap-3">
             <div>
@@ -409,7 +501,7 @@ export default function AdminUpload() {
             {manualBusy ? <><Sparkles className="h-4 w-4 mr-1 animate-pulse" /> Creating manual course…</> : "Create course manually"}
           </Button>
         </div>
-      </div>
+      )}
     </div>
   );
 }

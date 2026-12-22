@@ -152,6 +152,11 @@ export function VoiceSettingsPopover({
           <p className="text-[10px] text-muted-foreground">
             Voice, speed and pitch are shared across Read mode and Play mode.
           </p>
+          {voices.length <= 3 && (
+            <p className="text-[10px] text-amber-600 dark:text-amber-400">
+              Only {voices.length} local OS voice{voices.length === 1 ? "" : "s"} detected. Brave disables cloud TTS voices; open in Google Chrome/Edge or install more Windows speech voices for additional options.
+            </p>
+          )}
         </div>
       </PopoverContent>
     </Popover>

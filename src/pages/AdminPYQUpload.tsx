@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { backendApi } from "@/integrations/api/client";
+import { uint8ArrayToBase64 } from "@/lib/extractText";
 import { useIsAdmin } from "@/hooks/useAdmin";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -129,7 +130,7 @@ export default function AdminPYQUpload() {
     setBusy(true);
     try {
       const buf = await file.arrayBuffer();
-      const b64 = btoa(String.fromCharCode(...new Uint8Array(buf)));
+      const b64 = uint8ArrayToBase64(new Uint8Array(buf));
       const isImage = file.type.startsWith("image/");
       const { data, error } = await backendApi.functions.invoke("ingest-pyq", {
         body: {

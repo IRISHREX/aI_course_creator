@@ -1,4 +1,6 @@
 import { getAppSettings, getCourseSettings } from "@/lib/appSettings";
+import { extractTextFromPdfBytes, uint8ArrayToBase64 } from "@/lib/extractText";
+import { recordAiUsage } from "@/lib/aiUsage";
 
 type Filter = { key: string; value: any; op: "eq" | "in" };
 type Order = { key: string; ascending: boolean };
@@ -85,12 +87,23 @@ async function api(path: string, init: RequestInit = {}) {
     const res = await fetch(`${API_URL}${path}`, { ...init, headers, cache: "no-store", signal: init.signal ?? controller.signal });
     const data = await res.json().catch(() => null);
     if (!res.ok) {
+      if (path === "/ai/chat" && (res.status === 429 || data?.code === "AI_KEY_LIMIT")) {
+        recordAiUsage({ exhausted: true });
+      }
       const error = new ApiError(data?.error || `API request failed (${res.status})`);
       error.status = res.status;
       error.code = data?.code;
       error.detail = data?.detail;
       error.requestId = data?.requestId || res.headers.get("x-request-id");
       throw error;
+    }
+    if (path === "/ai/chat") {
+      recordAiUsage({
+        tokens: Number(data?.usage?.total_tokens || 0),
+        promptTokens: Number(data?.usage?.prompt_tokens || 0),
+        completionTokens: Number(data?.usage?.completion_tokens || 0),
+        exhausted: false,
+      });
     }
     return data;
   } catch (error: any) {
@@ -763,7 +776,7 @@ async function aiChatContent(messages: Array<{ role: string; content: any }>, te
   const data = await withAiKeyRecovery(() => api("/ai/chat", {
     method: "POST",
     body: JSON.stringify({
-      model: "google/gemini-2.5-flash",
+      model: "google/gemini-3.5-flash-lite",
       messages,
       temperature,
     }),
@@ -802,7 +815,7 @@ async function aiToolJson(system: string, user: string, toolName: string, parame
     const data = await api("/ai/chat", {
       method: "POST",
       body: JSON.stringify({
-        model: "google/gemini-2.5-flash",
+        model: "google/gemini-3.5-flash-lite",
         messages: [{ role: "system", content: `${system}\nAlways call the ${toolName} tool.` }, { role: "user", content: user }],
         temperature: 0.2,
         tools: [{
@@ -1900,7 +1913,7 @@ Build the deck in teaching order. For an algorithm such as KNN, prefer a definit
           const data = await api("/ai/chat", {
             method: "POST",
             body: JSON.stringify({
-              model: "google/gemini-2.5-flash",
+              model: "google/gemini-3.5-flash-lite",
               messages: [{ role: "user", content: `Write a clean, structured, exam-ready model answer. Use short paragraphs or numbered bullets and avoid repeating the question.\nQuestion: ${pyq?.question || body.pyqId}\nMarks: ${pyq?.marks || "unknown"}` }],
             }),
           });
@@ -2182,8 +2195,68 @@ ${JSON.stringify(blocks).slice(0, 12000)}`,
           const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="720"><rect width="100%" height="100%" fill="#0f172a"/><text x="60" y="120" fill="#fff" font-family="Arial" font-size="42">Educational illustration</text><text x="60" y="200" fill="#cbd5e1" font-family="Arial" font-size="28">${String(body.prompt || "").replace(/[<>&]/g, "")}</text></svg>`;
           return { data: { ok: true, url: `data:image/svg+xml;base64,${btoa(svg)}` }, error: null };
         }
+        if (name === "extract-pdf-text") {
+          const base64 = cleanString(body.base64);
+          if (!base64) throw new Error("No PDF data provided");
+          const text = await aiChatContent([
+            {
+              role: "user",
+              content: [
+                { inlineData: { mimeType: body.mimeType || "application/pdf", data: base64 } },
+                { text: "Extract all readable text, headings, and syllabus/course content from this PDF accurately in reading order. Return only the extracted text." },
+              ],
+            },
+          ], 0);
+          return { data: { ok: true, text }, error: null };
+        }
+        if (name === "suggest-course-meta") {
+          const excerpt = cleanString(body.text).slice(0, 3000);
+          const fileName = cleanString(body.fileName);
+          if (!excerpt && !fileName) return { data: { title: "", emoji: "📘" }, error: null };
+          const result = await aiJson(
+            "Return only valid JSON: {\"title\":\"\",\"emoji\":\"📘\"}. Suggest a short, clear course title (2-6 words) and a single relevant emoji for the uploaded course document.",
+            `Filename: ${fileName || "document"}\n\nDocument excerpt:\n${excerpt}`,
+            { title: "", emoji: "📘" },
+          );
+          return {
+            data: {
+              title: cleanString(result?.title).slice(0, 120),
+              emoji: cleanString(result?.emoji).slice(0, 4) || "📘",
+            },
+            error: null,
+          };
+        }
         if (name === "update-course-source") {
-          const source = body.rawText || body.docsUrl || "";
+          const rawInput = cleanString(body.rawText);
+          const urlInput = cleanString(body.docsUrl);
+          let source = rawInput;
+          let attempts = 1;
+          if (!source && urlInput) {
+            const fetched = await api("/ai/fetch-url", {
+              method: "POST",
+              body: JSON.stringify({ url: urlInput }),
+            });
+            attempts = Number(fetched.attempts || 1);
+            if (fetched.contentType === "application/pdf" && fetched.base64) {
+              const binary = atob(fetched.base64);
+              const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+              source = await extractTextFromPdfBytes(bytes);
+              if (!source.trim()) {
+                source = await aiChatContent([
+                  {
+                    role: "user",
+                    content: [
+                      { inlineData: { mimeType: "application/pdf", data: fetched.base64 } },
+                      { text: "Extract all readable text, headings, and course content from this PDF accurately. Return only the extracted text." },
+                    ],
+                  },
+                ], 0);
+              }
+            } else {
+              source = cleanString(fetched.text);
+            }
+          }
+          if (!source) throw new Error("Could not extract any text from the provided source.");
           const course = (await getAllCourses()).find((item: any) => item.id === body.courseId);
           if (!course) throw new Error("Course not found");
           let topicCount = 0;
@@ -2198,15 +2271,54 @@ ${JSON.stringify(blocks).slice(0, 12000)}`,
           } else {
             await patchCourse(body.courseId, { source_text: source });
           }
-          return { data: { ok: true, sourceLength: source.length, attempts: 1, rebuilt: Boolean(body.resetLessons), topicCount, scannedChunks: body.resetLessons ? Math.ceil(source.length / 12000) : 0 }, error: null };
+          return { data: { ok: true, sourceLength: source.length, attempts, rebuilt: Boolean(body.resetLessons), topicCount, scannedChunks: body.resetLessons ? Math.ceil(source.length / 12000) : 0 }, error: null };
         }
         if (name === "import-doc") {
-          const text = body.url || "";
+          const urlInput = cleanString(body.url);
+          let text = urlInput;
+          if (urlInput) {
+            const fetched = await api("/ai/fetch-url", {
+              method: "POST",
+              body: JSON.stringify({ url: urlInput }),
+            });
+            if (fetched.contentType === "application/pdf" && fetched.base64) {
+              const binary = atob(fetched.base64);
+              const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+              text = await extractTextFromPdfBytes(bytes);
+            } else {
+              text = cleanString(fetched.text) || urlInput;
+            }
+          }
           return { data: { ok: true, summary: "Imported source", content: textToBlocks(text) }, error: null };
         }
         if (name === "create-course-from-doc") {
           const slug = `${slugify(body.title)}-${Date.now().toString(36)}`;
-          const sourceText = String(body.rawText || body.docsUrl || "");
+          let sourceText = cleanString(body.rawText);
+          if (!sourceText && cleanString(body.docsUrl)) {
+            const fetched = await api("/ai/fetch-url", {
+              method: "POST",
+              body: JSON.stringify({ url: cleanString(body.docsUrl) }),
+            });
+            if (fetched.contentType === "application/pdf" && fetched.base64) {
+              const binary = atob(fetched.base64);
+              const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+              sourceText = await extractTextFromPdfBytes(bytes);
+              if (!sourceText.trim()) {
+                sourceText = await aiChatContent([
+                  {
+                    role: "user",
+                    content: [
+                      { inlineData: { mimeType: "application/pdf", data: fetched.base64 } },
+                      { text: "Extract all readable text, headings, and course content from this PDF accurately. Return only the extracted text." },
+                    ],
+                  },
+                ], 0);
+              }
+            } else {
+              sourceText = cleanString(fetched.text);
+            }
+          }
+          if (!sourceText) throw new Error("No readable text found in the document or URL.");
           const description = sourceText
             ? sourceText.replace(/\s+/g, " ").trim().slice(0, 500)
             : "";
@@ -2287,7 +2399,56 @@ ${JSON.stringify(blocks).slice(0, 12000)}`,
           };
         }
         if (name === "ingest-pyq") {
-          return { data: { ok: true, inserted: 0, tagged: 0 }, error: null };
+          const fileBase64 = cleanString(body.fileBase64);
+          const mimeType = cleanString(body.mimeType) || "application/pdf";
+          if (!fileBase64 || !body.courseId) throw new Error("Course and file are required");
+          const topics = await getCourseTopics(body.courseId);
+          const topicList = topics.map((t: any) => ({ id: t.id, title: t.title, unit: t.unit }));
+          const prompt = `Extract all previous year exam questions (PYQs) from this document.
+Return ONLY valid JSON matching:
+{"questions":[{"question":"...","answer":"","marks":null,"year":${body.year || "null"},"topicIds":[]}]}
+Available course topics for auto-tagging (use matching topic ids in topicIds):
+${JSON.stringify(topicList.slice(0, 80))}`;
+          const rawReply = await aiChatContent([
+            {
+              role: "user",
+              content: [
+                { inlineData: { mimeType, data: fileBase64 } },
+                { text: prompt },
+              ],
+            },
+          ], 0.1);
+          const parsed = parseJsonPayload(rawReply, { questions: [] as any[] });
+          const questions = Array.isArray(parsed?.questions) ? parsed.questions : [];
+          let inserted = 0;
+          let tagged = 0;
+          for (const [index, q] of questions.entries()) {
+            const questionText = cleanString(q?.question);
+            if (!questionText) continue;
+            const created = await api("/pyq", {
+              method: "POST",
+              body: JSON.stringify({
+                courseId: body.courseId,
+                question: questionText,
+                answer: cleanString(q?.answer),
+                marks: q?.marks == null ? null : Number(q.marks),
+                year: q?.year == null ? (body.year ?? null) : Number(q.year),
+                source: cleanString(body.fileName) || "ai-pdf",
+                orderIndex: index,
+              }),
+            });
+            inserted += 1;
+            const pyqId = created?.pyq?.id || created?.id;
+            const topicIds = Array.isArray(q?.topicIds) ? q.topicIds.filter((id: any) => topicList.some((t: any) => t.id === id)) : [];
+            if (pyqId && topicIds.length) {
+              await api("/pyq/topics", {
+                method: "POST",
+                body: JSON.stringify(topicIds.map((topicId: string) => ({ pyqId, topicId }))),
+              }).catch(() => null);
+              tagged += topicIds.length;
+            }
+          }
+          return { data: { ok: true, inserted, tagged }, error: null };
         }
         return { data: null, error: new Error(`${name} is not available on the backend API yet`) };
       } catch (error) {

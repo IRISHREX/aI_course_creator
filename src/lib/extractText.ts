@@ -29,6 +29,31 @@ function textItemsToLines(items: any[]) {
     .filter(Boolean);
 }
 
+export function uint8ArrayToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+export async function extractTextFromPdfBytes(bytes: Uint8Array): Promise<string> {
+  const pdfjs = await import("pdfjs-dist");
+  (pdfjs as any).GlobalWorkerOptions.workerSrc = workerSrc;
+  const pdf = await (pdfjs as any).getDocument({ data: bytes.slice() }).promise;
+  const pages: string[] = [];
+  for (let i = 1; i <= pdf.numPages; i++) {
+    const page = await pdf.getPage(i);
+    const content = await page.getTextContent();
+    const lines = textItemsToLines(content.items || []);
+    if (lines.length) {
+      pages.push(`[Page ${i}]\n${lines.join("\n")}`);
+    }
+  }
+  return cleanExtractedText(pages.join("\n\n"));
+}
+
 export async function extractTextFromFile(file: File): Promise<string> {
   const name = file.name.toLowerCase();
   if (name.endsWith(".txt") || name.endsWith(".md") || file.type === "text/plain") {
@@ -41,18 +66,11 @@ export async function extractTextFromFile(file: File): Promise<string> {
     return cleanExtractedText(res.value);
   }
   if (name.endsWith(".pdf") || file.type === "application/pdf") {
-    const pdfjs = await import("pdfjs-dist");
-    (pdfjs as any).GlobalWorkerOptions.workerSrc = workerSrc;
     const buf = await file.arrayBuffer();
-    const pdf = await (pdfjs as any).getDocument({ data: buf }).promise;
-    const pages: string[] = [];
-    for (let i = 1; i <= pdf.numPages; i++) {
-      const page = await pdf.getPage(i);
-      const content = await page.getTextContent();
-      const lines = textItemsToLines(content.items || []);
-      pages.push(`[Page ${i}]\n${lines.join("\n")}`);
-    }
-    return cleanExtractedText(pages.join("\n\n"));
+    const bytes = new Uint8Array(buf);
+    const extracted = await extractTextFromPdfBytes(bytes);
+    if (extracted) return extracted;
+    throw new Error("No selectable text found in this PDF (it may be scanned/image-only).");
   }
   throw new Error("Unsupported file type. Use .txt, .md, .pdf or .docx");
 }
