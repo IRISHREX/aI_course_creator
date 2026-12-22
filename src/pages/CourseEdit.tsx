@@ -579,6 +579,10 @@ export default function CourseEdit() {
     await translateTopicBatch(missing, `Generated missing ${selectedLanguage.label} lesson versions`);
   };
 
+  const regenerateAllTranslations = async () => {
+    await translateTopicBatch(topics, `Regenerated ${selectedLanguage.label} for all ${topics.length} lessons`);
+  };
+
   const editTopicMeta = async (topic: typeof topics[number]) => {
     const unitText = window.prompt("Unit number:", String(topic.unit));
     if (unitText === null) return;
@@ -1423,7 +1427,7 @@ export default function CourseEdit() {
               </div>
             )}
           </div>
-          <DialogFooter className="gap-2 sm:gap-0">
+          <DialogFooter className="flex-wrap gap-2 sm:gap-2">
             {translatingCourse && (
               <Button
                 type="button"
@@ -1442,6 +1446,15 @@ export default function CourseEdit() {
             >
               {translatingCourse ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Languages className="h-4 w-4 mr-1" />}
               Generate missing
+            </Button>
+            <Button
+              variant="outline"
+              onClick={regenerateAllTranslations}
+              disabled={!topics.length || translatingCourse || batchRunning || bulkBusy}
+              title={`Regenerate ${selectedLanguage.label} for all lessons (overwrites existing)`}
+            >
+              {translatingCourse ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <RefreshCw className="h-4 w-4 mr-1" />}
+              Regenerate all
             </Button>
             <Button
               variant="hero"

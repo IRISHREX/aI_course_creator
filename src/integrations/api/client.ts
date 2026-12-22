@@ -2144,8 +2144,8 @@ Also write exactly 4 multiple-choice quiz questions (4 options each, exactly one
             `Return only valid JSON: {"title":"","summary":"","content":[],"quiz":[]}. Translate the lesson into ${languageName}. Preserve the existing JSON block schema exactly.`,
             `Target language: ${languageName} (${languageCode})
 Writing direction: ${direction}
-${extraInstruction ? `Admin instruction: ${extraInstruction}\n` : ""}
-Translate explanations and narrative sentences naturally into ${languageName} for a student, while keeping ALL key terms, technical terminology, acronyms, tool/protocol/concept names, and proper nouns in English (do NOT translate or transliterate key technical terms into ${languageName}).
+${extraInstruction ? `Admin instruction (MUST follow strictly — if asked to keep headings, points, key terms, or terminology in English, keep them in English verbatim): ${extraInstruction}\n` : ""}
+Translate explanations and narrative sentences naturally into ${languageName} for a student, while keeping ALL key terms, technical terminology, acronyms, tool/protocol/concept names, and proper nouns in English (do NOT translate or transliterate key technical terms into ${languageName}). If the admin instruction asks for headings or key points in English, keep those headings/point titles in English too.
 Preserve formulas, code syntax, programming identifiers, Mermaid graph structure, chart numbers, JSON keys, block "type", code "language", and math notation.
 For code blocks, translate only captions/comments when appropriate; do not translate executable syntax.
 For flowcharts, keep valid Mermaid syntax and translate only human-readable node labels.

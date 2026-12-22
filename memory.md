@@ -149,3 +149,4 @@
 - **Translation Prompt Key Terms Rule**: Updated `translate-lesson` prompt in `client.ts` to always keep key terms, technical terminology, acronyms, and concept names in English while translating explanations into the target language.
 - **Corner Case Fixes**: Fallback `effectiveLang` to `"en"` on untranslated slides in `CourseReader.tsx`, reset translation progress stats on language switch in `CourseEdit.tsx`, and reset `stoppingBatch` in `generateOne`.
 - **TopicPage Read Mode AI Neural Voice**: Wired `KaraokeReadMode.tsx` to use Edge Neural TTS + S3 `tts-cache/` (chunked <= 2000 chars with background prefetching, HTML5 `<audio>` pause/resume, and automatic browser voice fallback when offline).
+- **Regenerate All Translations**: Added `Regenerate all` button (`regenerateAllTranslations`) in `CourseEdit.tsx`'s language generation dialog and strengthened `translate-lesson` prompt in `client.ts` to strictly follow English headings/points/terms instructions.
