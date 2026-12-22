@@ -144,3 +144,4 @@
   4. Verified local backend and frontend builds and pushed to `origin/production`.
 - **VoiceSettingsPopover AI Voice, Lag Fix & Sheet Z-Index**: Added `AI Neural Voice` toggle + 8 neural voice models in `VoiceSettingsPopover.tsx` / `voicePrefs.ts`, moved typing animation inside `ProReaderView.tsx` + added TTS prefetching to eliminate lag, incremented `readTokenRef` in `pauseReading` & `skipWords` so audio never keeps playing after Pause, and set `z-[120]`/`z-[130]` on `SheetContent` and `PopoverContent` in `CourseReader.tsx` so the Slides list and popovers appear on top.
 - **Stop Generation Button**: Added `stopGeneration` (`stopBatchRef`) and a red **Stop** button in `CourseEdit.tsx` next to `Generating…` so batch lesson generation can be stopped cleanly.
+- **Course Language Generation Progress & Stop**: Added segmented live progress bar (blue/red), current lesson indicator, and **Stop** button inside the Course language generation dialog in `CourseEdit.tsx`.

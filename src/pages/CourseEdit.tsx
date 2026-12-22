@@ -145,6 +145,12 @@ export default function CourseEdit() {
   const [batchRunning, setBatchRunning] = useState(false);
   const [stoppingBatch, setStoppingBatch] = useState(false);
   const stopBatchRef = useRef(false);
+  const [translatingTopicId, setTranslatingTopicId] = useState<string | null>(null);
+  const [translationDoneCount, setTranslationDoneCount] = useState(0);
+  const [translationTotalCount, setTranslationTotalCount] = useState(0);
+  const [failedTranslationIds, setFailedTranslationIds] = useState<string[]>([]);
+  const [stoppingTranslation, setStoppingTranslation] = useState(false);
+  const stopTranslationRef = useRef(false);
   const [reDocsUrl, setReDocsUrl] = useState("");
   const [reRawText, setReRawText] = useState("");
   const [resetLessons, setResetLessons] = useState(true);
@@ -475,6 +481,12 @@ export default function CourseEdit() {
   const hasTranslation = (topic: typeof topics[number], languageCode = translationLanguage) =>
     normalizeTranslations((topic as any).translations).some((item) => item.languageCode === languageCode);
 
+  const stopTranslation = () => {
+    stopTranslationRef.current = true;
+    setStoppingTranslation(true);
+    toast.info("Stopping language generation…");
+  };
+
   const translateTopicBatch = async (items: typeof topics, successMessage: string) => {
     if (translationLanguage === "en") {
       toast.error("Choose a non-English language");
@@ -485,10 +497,21 @@ export default function CourseEdit() {
       return;
     }
 
+    stopTranslationRef.current = false;
+    setStoppingTranslation(false);
     setTranslatingCourse(true);
+    setTranslationDoneCount(0);
+    setTranslationTotalCount(items.length);
+    setFailedTranslationIds([]);
     let completed = 0;
+    let stopped = false;
     try {
       for (const topic of items) {
+        if (stopTranslationRef.current) {
+          stopped = true;
+          break;
+        }
+        setTranslatingTopicId(topic.id);
         try {
           const { data, error } = await backendApi.functions.invoke("translate-lesson", {
             body: {
@@ -502,7 +525,19 @@ export default function CourseEdit() {
           if (error) throw error;
           if (data?.error) throw new Error(data.error);
           completed += 1;
+          setTranslationDoneCount(completed);
+          setTopics((prev) =>
+            prev.map((item) => {
+              if (item.id !== topic.id) return item;
+              const existing = normalizeTranslations((item as any).translations);
+              const next = existing.some((tr) => tr.languageCode === selectedLanguage.code)
+                ? existing
+                : [...existing, { languageCode: selectedLanguage.code, languageName: selectedLanguage.label }];
+              return { ...item, translations: next } as any;
+            }),
+          );
         } catch (e: any) {
+          setFailedTranslationIds((prev) => (prev.includes(topic.id) ? prev : [...prev, topic.id]));
           const message = e.message || "";
           if (message.includes("AI generation paused") || message.includes("API key") || message.includes("limit exceeded")) {
             toast.error(message);
@@ -510,14 +545,24 @@ export default function CourseEdit() {
           }
           toast.error(`Language failed: ${topic.title}`);
         }
+        if (stopTranslationRef.current) {
+          stopped = true;
+          break;
+        }
       }
       if (completed) {
         await refreshTopics();
-        toast.success(successMessage);
+        toast.success(stopped ? `Stopped (${completed} of ${items.length} translated)` : successMessage);
+      } else if (stopped) {
+        toast.info("Language generation stopped");
+      } else {
+        toast.info("No language versions were generated");
       }
-      else toast.info("No language versions were generated");
     } finally {
+      setTranslatingTopicId(null);
       setTranslatingCourse(false);
+      setStoppingTranslation(false);
+      stopTranslationRef.current = false;
     }
   };
 
@@ -1328,8 +1373,54 @@ export default function CourseEdit() {
                 className="mt-1 text-xs"
               />
             </div>
+
+            {(translatingCourse || translationTotalCount > 0) && (
+              <div className="rounded-lg border border-border/70 bg-muted/30 p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-medium">
+                    {translatingCourse
+                      ? `Translating ${translationDoneCount} / ${translationTotalCount}…`
+                      : `Completed ${translationDoneCount} / ${translationTotalCount}`}
+                  </span>
+                  {failedTranslationIds.length > 0 && (
+                    <span className="text-red-500 font-medium">{failedTranslationIds.length} failed</span>
+                  )}
+                </div>
+                {translatingTopicId && (
+                  <div className="truncate text-[11px] text-blue-600 font-medium">
+                    Current: {topics.find((t) => t.id === translatingTopicId)?.title || "lesson"}
+                  </div>
+                )}
+                <div className="flex h-2 w-full overflow-hidden rounded-full bg-muted gap-px">
+                  {sortedTopics.map((t) => {
+                    const isCur = translatingTopicId === t.id;
+                    const isFail = failedTranslationIds.includes(t.id);
+                    const isReady = hasTranslation(t);
+                    const cls = isCur
+                      ? "bg-blue-400 animate-pulse"
+                      : isFail
+                        ? "bg-red-500"
+                        : isReady
+                          ? "bg-blue-600"
+                          : "bg-muted-foreground/20";
+                    return <div key={t.id} className={`h-full flex-1 ${cls}`} title={t.title} />;
+                  })}
+                </div>
+              </div>
+            )}
           </div>
           <DialogFooter className="gap-2 sm:gap-0">
+            {translatingCourse && (
+              <Button
+                type="button"
+                variant="destructive"
+                onClick={stopTranslation}
+                disabled={stoppingTranslation}
+              >
+                <Square className="h-3.5 w-3.5 mr-1 fill-current" />
+                {stoppingTranslation ? "Stopping…" : "Stop"}
+              </Button>
+            )}
             <Button
               variant="outline"
               onClick={translateMissingLessons}
