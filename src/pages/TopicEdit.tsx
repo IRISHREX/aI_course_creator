@@ -12,7 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { BlockEditor, type Block } from "@/components/BlockEditor";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { ArrowLeft, FileText, History, Languages, Lightbulb, List, Loader2, Lock, Maximize2, Minimize2, RotateCcw, Save, Sparkles, Trash2, Wand2, Zap } from "lucide-react";
+import { ArrowLeft, FileText, History, Languages, Lightbulb, List, Loader2, Lock, Maximize2, Minimize2, RefreshCw, RotateCcw, Save, Sparkles, Trash2, Wand2, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { LESSON_LANGUAGES, languageByCode, normalizeTranslations } from "@/lib/lessonLanguages";
 
@@ -157,9 +157,9 @@ export default function TopicEdit() {
     } finally { setAiBusy(null); }
   };
 
-  const generateTranslation = async () => {
-    if (!topic || translationLanguage === "en") return;
-    const language = languageByCode(translationLanguage);
+  const generateTranslation = async (langCode = translationLanguage) => {
+    if (!topic || langCode === "en") return;
+    const language = languageByCode(langCode);
     setAiBusy(`translate-${language.code}`);
     try {
       const { data, error } = await backendApi.functions.invoke("translate-lesson", {
@@ -168,13 +168,12 @@ export default function TopicEdit() {
           languageCode: language.code,
           languageName: language.label,
           dir: language.dir || "ltr",
-          customInstruction: translationInstruction.trim(),
+          customInstruction: translationInstruction.trim() || undefined,
         },
       });
       if (error) throw error;
       if (data?.error) throw new Error(data.error);
       setTopic({ ...topic, translations: data.translations || [] } as any);
-      setTranslationInstruction("");
       toast.success(`${language.label} version generated`);
     } catch (e: any) {
       toast.error(e.message || "Translation failed");
@@ -325,16 +324,26 @@ export default function TopicEdit() {
                 placeholder="e.g. Keep technical terms in English with translated explanation"
               />
             </div>
-            <Button variant="hero" size="sm" disabled={!!aiBusy} onClick={generateTranslation}>
+            <Button variant="hero" size="sm" disabled={!!aiBusy} onClick={() => generateTranslation()}>
               {aiBusy?.startsWith("translate-") ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4 mr-1" />}
-              Generate version
+              Generate / Regenerate
             </Button>
           </div>
           <div className="mt-4 flex flex-wrap gap-2">
             {normalizeTranslations((topic as any).translations).length ? normalizeTranslations((topic as any).translations).map((translation) => (
-              <div key={translation.languageCode} className="flex items-center gap-2 rounded-full border border-border/70 bg-background/40 px-3 py-1 text-xs">
+              <div key={translation.languageCode} className="flex items-center gap-1.5 rounded-full border border-border/70 bg-background/40 px-3 py-1 text-xs">
                 <span>{translation.languageName}</span>
-                <Button variant="ghost" size="icon" className="h-6 w-6 text-destructive" onClick={() => deleteTranslation(translation.languageCode)}>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-6 w-6 text-primary"
+                  disabled={!!aiBusy}
+                  onClick={() => generateTranslation(translation.languageCode)}
+                  title={`Regenerate ${translation.languageName} with current instruction`}
+                >
+                  {aiBusy === `translate-${translation.languageCode}` ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+                </Button>
+                <Button variant="ghost" size="icon" className="h-6 w-6 text-destructive" disabled={!!aiBusy} onClick={() => deleteTranslation(translation.languageCode)}>
                   <Trash2 className="h-3.5 w-3.5" />
                 </Button>
               </div>

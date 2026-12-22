@@ -215,7 +215,10 @@ export function PlayMode({ open, onClose, title, subtitle, slides, lang = "en", 
     const s = touchRef.current; if (!s) return;
     const t = e.changedTouches[0];
     const dx = t.clientX - s.x, dy = t.clientY - s.y;
-    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy)) { dx < 0 ? goNext() : goPrev(); }
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy)) {
+      if (dx < 0) goNext();
+      else goPrev();
+    }
     else if (dy < -80 && Math.abs(dy) > Math.abs(dx)) { onClose(); }
     touchRef.current = null;
   };
