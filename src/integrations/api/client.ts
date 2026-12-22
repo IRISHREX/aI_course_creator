@@ -1777,6 +1777,28 @@ const WRITE_LESSON_PARAMETERS = {
   required: ["content", "quiz"],
 };
 
+const uploadedPublicUrls = new Map<string, string>();
+
+async function uploadMediaFile(folder: "music" | "lesson-images", filename: string, file: File | Blob, contentType?: string) {
+  const token = localStorage.getItem(TOKEN_KEY);
+  const headers: Record<string, string> = {
+    "x-filename": filename,
+    "x-content-type": contentType || (file as File).type || "application/octet-stream",
+    "Content-Type": contentType || (file as File).type || "application/octet-stream",
+  };
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  const res = await fetch(
+    `${API_URL}/media/upload?folder=${encodeURIComponent(folder)}&filename=${encodeURIComponent(filename)}`,
+    { method: "POST", headers, body: file },
+  );
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data?.error || data?.message || `Upload failed (${res.status})`);
+  }
+  return data as { key: string; url: string; name: string; size: number };
+}
+
 export const backendApi = {
   apiUrl: API_URL,
   auth: {
@@ -2536,14 +2558,39 @@ ${JSON.stringify(topicList.slice(0, 80))}`;
       }
     },
   },
+  media: {
+    async status() {
+      return api("/media/status") as Promise<{ configured: boolean }>;
+    },
+    async listMusic() {
+      return api("/media/music") as Promise<{ configured: boolean; tracks: Array<{ key: string; name: string; url: string; size: number; lastModified: string }> }>;
+    },
+    async uploadMusic(file: File) {
+      return uploadMediaFile("music", file.name, file, file.type || "audio/mpeg");
+    },
+    async uploadImage(file: File, topicId?: string) {
+      const name = topicId ? `${topicId}-${file.name}` : file.name;
+      return uploadMediaFile("lesson-images", name, file, file.type || "image/png");
+    },
+    async deleteObject(key: string) {
+      return api(`/media/object?key=${encodeURIComponent(key)}`, { method: "DELETE" });
+    },
+  },
   storage: {
-    from(_bucket?: string) {
+    from(bucket = "lesson-images") {
+      const folder = bucket === "music" ? "music" : "lesson-images";
       return {
-        async upload(_path?: string, _file?: File | Blob, _options?: any) {
-          return { error: new Error("Storage uploads are not configured on the backend API yet") };
+        async upload(path: string, file: File | Blob, options?: { contentType?: string }) {
+          try {
+            const uploaded = await uploadMediaFile(folder, path, file, options?.contentType);
+            uploadedPublicUrls.set(`${bucket}:${path}`, uploaded.url);
+            return { data: uploaded, error: null };
+          } catch (error: any) {
+            return { data: null, error: error instanceof Error ? error : new Error(String(error)) };
+          }
         },
         getPublicUrl(path: string) {
-          return { data: { publicUrl: path } };
+          return { data: { publicUrl: uploadedPublicUrls.get(`${bucket}:${path}`) || path } };
         },
       };
     },

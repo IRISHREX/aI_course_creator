@@ -229,6 +229,11 @@ export function BlockEditor({ blocks, onChange, topicId }: Props) {
     const next = [...safeBlocks]; [next[i], next[j]] = [next[j], next[i]]; onChange(next);
   };
   const add = (type: Block["type"]) => onChange([...safeBlocks, blank[type]()]);
+  const insertAt = (index: number, type: Block["type"]) => {
+    const next = [...safeBlocks];
+    next.splice(index, 0, blank[type]());
+    onChange(next);
+  };
   const saveExplanationPrompt = (value: string) => {
     setExplanationPrompt(value);
     localStorage.setItem(EXPLANATION_PROMPT_KEY, value);
@@ -467,6 +472,40 @@ export function BlockEditor({ blocks, onChange, topicId }: Props) {
                 </div>
               )}
 
+            </div>
+            <div className="mt-2 flex items-center justify-end gap-1.5 border-t border-border/30 pt-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 px-2 text-[11px] text-muted-foreground hover:text-primary"
+                onClick={() => insertAt(i + 1, "image")}
+              >
+                <ImageIcon className="mr-1 h-3 w-3" /> Insert image here
+              </Button>
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-[11px] text-muted-foreground hover:text-foreground">
+                    <Plus className="mr-1 h-3 w-3" /> Insert block
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent className="w-60 p-2" align="end">
+                  <div className="grid grid-cols-2 gap-1">
+                    {TYPE_META.map((t) => (
+                      <Button
+                        key={t.id}
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-8 justify-start px-2 text-xs"
+                        onClick={() => insertAt(i + 1, t.id)}
+                      >
+                        <t.icon className="mr-1.5 h-3.5 w-3.5" /> {t.label}
+                      </Button>
+                    ))}
+                  </div>
+                </PopoverContent>
+              </Popover>
             </div>
           </div>
         );

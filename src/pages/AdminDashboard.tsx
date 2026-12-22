@@ -15,6 +15,7 @@ import {
   DatabaseBackup,
   FileQuestion,
   KeyRound,
+  Music,
   RotateCw,
   Save,
   Trash2,
@@ -42,6 +43,9 @@ export default function AdminDashboard() {
   const [showKeyForm, setShowKeyForm] = useState(false);
   const [keyBusy, setKeyBusy] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [musicTracks, setMusicTracks] = useState<Array<{ key: string; name: string; url: string; size: number }>>([]);
+  const [s3Ready, setS3Ready] = useState<boolean | null>(null);
+  const [musicBusy, setMusicBusy] = useState(false);
 
   useEffect(() => {
     if (!loading && !isAdmin) nav("/");
@@ -65,10 +69,47 @@ export default function AdminDashboard() {
     setAiKeys(data.keys || (data.key ? [data.key] : []));
   };
 
+  const refreshMusic = async () => {
+    try {
+      const data = await backendApi.media.listMusic();
+      setS3Ready(Boolean(data.configured));
+      setMusicTracks(data.tracks || []);
+    } catch {
+      setS3Ready(false);
+    }
+  };
+
   useEffect(() => {
     if (!isAdmin) return;
     refreshAiKey().catch(() => undefined);
+    refreshMusic().catch(() => undefined);
   }, [isAdmin]);
+
+  const uploadMusicTrack = async (file: File) => {
+    setMusicBusy(true);
+    try {
+      await backendApi.media.uploadMusic(file);
+      toast.success(`Uploaded "${file.name}" to S3`);
+      await refreshMusic();
+    } catch (e: any) {
+      toast.error(e.message || "Music upload failed");
+    } finally {
+      setMusicBusy(false);
+    }
+  };
+
+  const deleteMusicTrack = async (key: string, name: string) => {
+    setMusicBusy(true);
+    try {
+      await backendApi.media.deleteObject(key);
+      toast.success(`Removed "${name}"`);
+      await refreshMusic();
+    } catch (e: any) {
+      toast.error(e.message || "Delete failed");
+    } finally {
+      setMusicBusy(false);
+    }
+  };
 
   const checkKey = async () => {
     setChecking(true);
@@ -248,6 +289,67 @@ export default function AdminDashboard() {
                 Delete all
               </Button>
             </div>
+          </div>
+
+          <div className="mb-8 glass rounded-lg p-6">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="flex items-center gap-2 font-display text-lg font-bold">
+                  <Music className="h-4 w-4 text-primary" /> Play Mode Background Music (S3)
+                </h2>
+                <p className="text-xs text-muted-foreground">
+                  Upload MP3, WAV, OGG, or M4A tracks stored in S3 for learners to play softly in Play Mode.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <Badge variant={s3Ready ? "default" : "outline"}>
+                  {s3Ready ? `${musicTracks.length} track(s) · S3 connected` : "S3 unavailable"}
+                </Badge>
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary transition hover:bg-primary/20">
+                  {musicBusy ? <RotateCw className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
+                  {musicBusy ? "Uploading..." : "Upload music"}
+                  <input
+                    type="file"
+                    accept="audio/*"
+                    hidden
+                    disabled={musicBusy}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      if (file) uploadMusicTrack(file);
+                    }}
+                  />
+                </label>
+              </div>
+            </div>
+
+            {musicTracks.length > 0 ? (
+              <div className="space-y-2">
+                {musicTracks.map((track) => (
+                  <div key={track.key} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/70 bg-background/60 px-3 py-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-sm font-medium">{track.name}</div>
+                      <div className="text-[11px] text-muted-foreground">{(track.size / 1024 / 1024).toFixed(2)} MB</div>
+                    </div>
+                    <audio controls preload="none" src={track.url} className="h-8 max-w-[240px]" />
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8 text-destructive"
+                      disabled={musicBusy}
+                      onClick={() => deleteMusicTrack(track.key, track.name)}
+                      title="Delete track"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="rounded-lg border border-dashed border-border/70 bg-background/30 p-4 text-center text-xs text-muted-foreground">
+                No background music uploaded yet. Upload an audio file above to make it available in Play Mode.
+              </div>
+            )}
           </div>
 
           <div className="grid gap-3 md:grid-cols-2">

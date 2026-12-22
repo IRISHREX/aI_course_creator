@@ -9,6 +9,8 @@ import { BlockRenderer, blockToText, countWords } from "@/components/BlockRender
 import ThreePageBackground from "@/components/ThreePageBackground";
 import { tokenizeWords } from "@/components/KaraokeReadMode";
 import { VoiceSettingsPopover } from "@/components/VoiceSettingsPopover";
+import { BackgroundMusicControl } from "@/components/BackgroundMusicControl";
+import { playLessonSound } from "@/lib/lessonExperience";
 import { useVoicePrefs, useSpeechVoices, pickVoice, speechLangMap } from "@/lib/voicePrefs";
 import { cn } from "@/lib/utils";
 
@@ -166,8 +168,14 @@ export function PlayMode({ open, onClose, title, subtitle, slides, lang = "en", 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, playing, index, loop, muted, prefs.rate, prefs.pitch, prefs.voiceURI, slideText]);
 
-  const goPrev = useCallback(() => setIndex((i) => Math.max(0, i - 1)), []);
-  const goNext = useCallback(() => setIndex((i) => Math.min(total - 1, i + 1)), [total]);
+  const goPrev = useCallback(() => {
+    if (!muted) playLessonSound("page", true);
+    setIndex((i) => Math.max(0, i - 1));
+  }, [muted]);
+  const goNext = useCallback(() => {
+    if (!muted) playLessonSound("page", true);
+    setIndex((i) => Math.min(total - 1, i + 1));
+  }, [muted, total]);
 
   useEffect(() => {
     if (!open) return;
@@ -243,6 +251,7 @@ export function PlayMode({ open, onClose, title, subtitle, slides, lang = "en", 
             {subtitle && <div className="truncate text-[11px] text-white/50">{subtitle}</div>}
           </div>
           <div className="flex items-center gap-1">
+            <BackgroundMusicControl active={open} />
             <Button variant="ghost" size="icon" className="h-9 w-9 text-white/70 hover:text-white" onClick={toggleFullscreen} aria-label="Toggle fullscreen">
               {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
             </Button>

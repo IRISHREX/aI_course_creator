@@ -146,6 +146,7 @@ export default function QuizPage() {
       } else {
         setI(i + 1);
         setPicked(null);
+        playLessonSound("page", courseSettings.lessonSoundsEnabled);
       }
     }, 900);
   };

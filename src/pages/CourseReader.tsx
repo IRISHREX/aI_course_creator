@@ -19,6 +19,8 @@ import { LessonTerrainBackground } from "@/components/LessonTerrainBackground";
 import { ThreeParticleBackground } from "@/components/ThreeParticleBackground";
 import ThreePageBackground from "@/components/ThreePageBackground";
 import { VoiceSettingsPopover } from "@/components/VoiceSettingsPopover";
+import { BackgroundMusicControl } from "@/components/BackgroundMusicControl";
+import { playLessonSound } from "@/lib/lessonExperience";
 import { useVoicePrefs, useSpeechVoices, pickVoice } from "@/lib/voicePrefs";
 import { useCourseSettings, type LessonVisualStyle } from "@/lib/appSettings";
 import { hasPresentation, type PresentationSlide } from "@/lib/lessonPresentation";
@@ -395,14 +397,23 @@ export default function CourseReader() {
     );
   }, [clearTimers, current, customEntry, proMode, slideLines, speakUtteranceWithWordTracking, supported]);
 
+  useEffect(() => {
+    if (speechState === "playing" && typedWordCount > 0 && courseSettings.lessonSoundsEnabled) {
+      playLessonSound("keystroke", true);
+    }
+  }, [typedWordCount, speechState, courseSettings.lessonSoundsEnabled]);
+
   const goToSlide = useCallback((index: number, read = true) => {
     const next = Math.min(Math.max(index, 0), Math.max(slides.length - 1, 0));
+    if (next !== slideIndex && courseSettings.lessonSoundsEnabled) {
+      playLessonSound("page", true);
+    }
     stopReading();
     setActiveItem(-1);
     setSlideSequence((value) => value + 1);
     setSlideIndex(next);
     setPendingRead(read);
-  }, [slides.length, stopReading]);
+  }, [courseSettings.lessonSoundsEnabled, slideIndex, slides.length, stopReading]);
 
   useEffect(() => {
     if (!pendingRead || !current) return;
@@ -540,6 +551,7 @@ export default function CourseReader() {
             </Button>
           )}
           <VoiceSettingsPopover triggerClassName="text-white/70 hover:bg-white/10 hover:text-white" />
+          <BackgroundMusicControl active />
 
           <Popover>
             <PopoverTrigger asChild>

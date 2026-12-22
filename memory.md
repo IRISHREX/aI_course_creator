@@ -113,3 +113,14 @@
   2. Added `flattenMindmapCards` and `activeKey` smooth auto-zoom + spotlight in `Mindmap.tsx` and wired `activeMindmapKey` through `LessonPresentationSlide.tsx`.
   3. Updated `CourseReader.tsx` with a `Read Like a Pro` mode toggle and sequential card/line narration that auto-zooms into each mind map card, zooms out between cards, and moves to the next card.
   4. Verified local TypeScript + Vite build and pushed to `origin/production`.
+
+## S3 Storage, Sound Effects, Background Music & Positional Lesson Images
+- **Title**: S3 Media Uploads, Keystroke/Page/Quiz Sounds, Play Mode Background Music & Positional Lesson Images
+- **Requester**: IRISHREX
+- **Steps**:
+  1. Verified S3 bucket (`aic-585105c0` at `https://s3.aiccloud.online`) connectivity (LIST/PUT/GET/PUBLIC_GET/DELETE) from the VPS.
+  2. Added `s3.ts` SigV4 storage service and `/media` upload/list/delete routes in backend, wired to `S3_*` env vars.
+  3. Wired `backendApi.storage` and `backendApi.media` in `client.ts` to upload lesson images and background music to S3.
+  4. Added `keystroke` sound in `lessonExperience.ts` and connected keystroke, page-change, and quiz question-change sounds in `CourseReader.tsx`, `PlayMode.tsx`, and `QuizPage.tsx`.
+  5. Added Play Mode Background Music upload/management in `AdminDashboard.tsx` and `BackgroundMusicControl.tsx` in `CourseReader.tsx` and `PlayMode.tsx`, plus positional `Insert image here` in `BlockEditor.tsx`.
+  6. Verified local backend and frontend builds and pushed to `origin/production`.
