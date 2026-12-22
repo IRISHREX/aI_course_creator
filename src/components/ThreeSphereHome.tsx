@@ -20,6 +20,23 @@ function createArcPoints(cx: number, cy: number, radius: number, start: number, 
   return points;
 }
 
+function centerPoints(rawPoints: { x: number; y: number }[]) {
+  if (!rawPoints.length) return rawPoints;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const p of rawPoints) {
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+  }
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
+  return rawPoints.map((p) => ({ x: p.x - cx, y: p.y - cy }));
+}
+
 function buildAIPoints(radius: number, total: number) {
   const aLeft = createLinePoints(-8, -8, 0, 10, 52);
   const aRight = createLinePoints(8, -8, 0, 10, 52);
@@ -29,59 +46,61 @@ function buildAIPoints(radius: number, total: number) {
   const iTop = createLinePoints(8, 10, 16, 10, 24);
   const iBottom = createLinePoints(8, -8, 16, -8, 24);
 
-  const rawPoints = [...aLeft, ...aRight, ...aBar, ...iStem, ...iTop, ...iBottom];
-  const count = rawPoints.length;
-  const points: THREE.Vector3[] = [];
-
-  for (let i = 0; i < total; i += 1) {
-    const base = rawPoints[i % count];
-    const z = ((i % 5) - 2) * 0.3;
-    points.push(new THREE.Vector3(base.x * 0.9, base.y * 0.9, z));
-  }
-
-  const scale = radius * 0.9 / 12;
-  return points.map((point) => point.multiplyScalar(scale));
-}
-
-function buildSOHELPoints(radius: number, total: number) {
-  const s = [
-    ...createArcPoints(-14, 4, 4.5, Math.PI * 0.25, Math.PI * 1.1, 24),
-    ...createArcPoints(-7, -4, 4.5, Math.PI * -0.1, Math.PI * 0.85, 24),
-  ];
-
-  const o = [
-    ...createArcPoints(0, 0, 5.5, 0, Math.PI * 2, 48),
-  ];
-
-  const h = [
-    ...createLinePoints(12, -8, 12, 10, 26),
-    ...createLinePoints(20, -8, 20, 10, 26),
-    ...createLinePoints(12, 0, 20, 0, 22),
-  ];
-
-  const e = [
-    ...createLinePoints(28, -8, 28, 10, 26),
-    ...createLinePoints(28, 10, 36, 10, 20),
-    ...createLinePoints(28, 0, 35, 0, 18),
-    ...createLinePoints(28, -8, 36, -8, 20),
-  ];
-
-  const l = [
-    ...createLinePoints(44, -8, 44, 10, 26),
-    ...createLinePoints(44, -8, 52, -8, 24),
-  ];
-
-  const rawPoints = [...s, ...o, ...h, ...e, ...l];
+  const rawPoints = centerPoints([...aLeft, ...aRight, ...aBar, ...iStem, ...iTop, ...iBottom]);
   const count = rawPoints.length;
   const points: THREE.Vector3[] = [];
 
   for (let i = 0; i < total; i += 1) {
     const base = rawPoints[i % count];
     const z = ((i % 5) - 2) * 0.25;
+    points.push(new THREE.Vector3(base.x * 0.9, base.y * 0.9, z));
+  }
+
+  const scale = (radius * 0.85) / 14;
+  return points.map((point) => point.multiplyScalar(scale));
+}
+
+function buildSOHELPoints(radius: number, total: number) {
+  // Clean, balanced "sohel" / "SOHEL" letterforms centered around (0, 0)
+  const s = [
+    ...createArcPoints(0, 4.5, 4.2, Math.PI * 0.2, Math.PI * 1.5, 26),
+    ...createLinePoints(-0.8, 0.3, 0.8, -0.3, 8),
+    ...createArcPoints(0, -4.2, 4.2, Math.PI * 0.5, -Math.PI * 0.8, 26),
+  ];
+
+  const o = [
+    ...createArcPoints(12.5, 0, 5.2, 0, Math.PI * 2, 46),
+  ];
+
+  const h = [
+    ...createLinePoints(22, -8.5, 22, 8.5, 24),
+    ...createLinePoints(30, -8.5, 30, 8.5, 24),
+    ...createLinePoints(22, 0, 30, 0, 18),
+  ];
+
+  const e = [
+    ...createLinePoints(35, -8.5, 35, 8.5, 24),
+    ...createLinePoints(35, 8.5, 43, 8.5, 18),
+    ...createLinePoints(35, 0, 41.5, 0, 16),
+    ...createLinePoints(35, -8.5, 43, -8.5, 18),
+  ];
+
+  const l = [
+    ...createLinePoints(48, -8.5, 48, 8.5, 24),
+    ...createLinePoints(48, -8.5, 56, -8.5, 18),
+  ];
+
+  const rawPoints = centerPoints([...s, ...o, ...h, ...e, ...l]);
+  const count = rawPoints.length;
+  const points: THREE.Vector3[] = [];
+
+  for (let i = 0; i < total; i += 1) {
+    const base = rawPoints[i % count];
+    const z = ((i % 5) - 2) * 0.2;
     points.push(new THREE.Vector3(base.x, base.y, z));
   }
 
-  const scale = radius * 0.8 / 16;
+  const scale = (radius * 1.15) / 30;
   return points.map((point) => point.multiplyScalar(scale));
 }
 
@@ -115,11 +134,20 @@ const ThreeSphereHome = () => {
     const geometry = new THREE.BoxGeometry(boxSize, boxSize, boxSize);
     const material = new THREE.MeshBasicMaterial({
       transparent: true,
-      color: 0xff0000,
-      opacity: 0.5,
+      color: 0xffffff,
+      opacity: 0.78,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
+
+    const palette = [
+      new THREE.Color("#0ea5e9"), // sky blue
+      new THREE.Color("#6366f1"), // indigo
+      new THREE.Color("#8b5cf6"), // violet
+      new THREE.Color("#10b981"), // emerald
+      new THREE.Color("#f59e0b"), // amber
+      new THREE.Color("#ec4899"), // pink
+    ];
 
     const compact = window.matchMedia("(max-width: 1023px)").matches;
     const pitchSegments = compact ? 36 : 60;
@@ -177,15 +205,20 @@ const ThreeSphereHome = () => {
         dummy.lookAt(dests[index][0]);
         dummy.updateMatrix();
         particleMesh.setMatrixAt(index, dummy.matrix);
+        particleMesh.setColorAt(index, palette[index % palette.length]);
         index += 1;
       }
     }
     particleMesh.instanceMatrix.needsUpdate = true;
+    if (particleMesh.instanceColor) particleMesh.instanceColor.needsUpdate = true;
 
     const resize = () => {
       const width = Math.max(1, container.clientWidth);
       const height = Math.max(1, container.clientHeight);
-      camera.aspect = width / height;
+      const aspect = width / height;
+      camera.aspect = aspect;
+      // Keep the full sphere & centered text inside narrow phone viewports.
+      camera.position.z = aspect < 1 ? Math.min(48, 30 / Math.max(aspect, 0.62)) : 30;
       camera.updateProjectionMatrix();
       renderer.setSize(width, height, false);
     };
@@ -198,15 +231,15 @@ const ThreeSphereHome = () => {
     const render = () => {
       if (!visible || document.hidden) return;
 
-      phase += 0.02;
+      phase += 0.008;
       const phaseIndex = Math.floor(phase) % 5;
 
       for (let i = 0; i < particles; i += 1) {
         const particle = positions[i];
         const dest = dests[i][phaseIndex];
         const diff = tempVec.copy(dest).sub(particle);
-        speeds[i].multiplyScalar(0.9);
-        speeds[i].add(diff.multiplyScalar(0.05));
+        speeds[i].multiplyScalar(0.92);
+        speeds[i].add(diff.multiplyScalar(0.032));
         particle.add(speeds[i]);
 
         dummy.position.copy(particle);
@@ -216,9 +249,9 @@ const ThreeSphereHome = () => {
       }
 
       particleMesh.instanceMatrix.needsUpdate = true;
-      parentContainer.rotation.y = phase * 2.1;
-      parentContainer.rotation.x = (mousePos.y - 0.5) * Math.PI * 0.15;
-      parentContainer.rotation.z = (mousePos.x - 0.5) * Math.PI * 0.08;
+      parentContainer.rotation.y = phase * 0.85;
+      parentContainer.rotation.x = (mousePos.y - 0.5) * Math.PI * 0.12;
+      parentContainer.rotation.z = (mousePos.x - 0.5) * Math.PI * 0.06;
 
       renderer.render(scene, camera);
       frame = requestAnimationFrame(render);

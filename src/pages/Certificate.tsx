@@ -88,7 +88,7 @@ export default function Certificate() {
             <div className="h-16 w-16 rounded-2xl bg-gradient-primary grid place-items-center shadow-glow mb-4">
               <Award className="h-8 w-8 text-primary-foreground" />
             </div>
-            <div className="text-xs font-mono tracking-[0.4em] text-primary">SIGNAL ACADEMY</div>
+            <div className="text-xs font-mono tracking-[0.4em] text-primary">AI COURSE CREATOR</div>
             <div className="text-sm uppercase tracking-widest text-muted-foreground mt-3">Certificate of Completion</div>
             <div className="text-xs text-muted-foreground mt-4">This certifies that</div>
             <div className="font-display text-3xl md:text-5xl font-bold text-gradient mt-2">{name || "Your Name"}</div>

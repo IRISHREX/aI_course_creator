@@ -41,3 +41,12 @@
   3. Added deterministic multi-color accent themes (sky, emerald, violet, amber, rose) for highlight blocks while preserving word-click karaoke offsets.
   4. Polished Bar, Line, and Pie/Donut charts in `BlockRenderer.tsx` (rounded bars, clean grid/axes, custom tooltips, proper padding).
   5. Verified local TypeScript + Vite build and pushed to `origin/production`.
+
+## 5. Branding & Three.js Particle Animation Polish
+- **Title**: Rename Signal Academy to AI Course Creator & Fix Three.js `SOHEL` Particles
+- **Requester**: IRISHREX
+- **Steps**:
+  1. Pulled latest `production` branch.
+  2. Renamed `Signal Academy` to `AI Course Creator` in `TopNav.tsx`, `Auth.tsx`, and `Certificate.tsx`.
+  3. Updated `ThreeSphereHome.tsx`: fixed `S` letterform, centered `AI` and `SOHEL` around `(0, 0)`, scaled camera distance on narrow mobile viewports so particles never overflow, slowed rotation/morph speed, and added multi-color instanced particle colors.
+  4. Verified TypeScript + Vite build locally and pushed to `origin/production`.

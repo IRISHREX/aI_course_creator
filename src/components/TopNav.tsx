@@ -25,8 +25,8 @@ export const TopNav = () => {
             <Radio className="h-4 w-4 text-primary-foreground sm:h-5 sm:w-5" strokeWidth={2.5} />
           </div>
           <div className="min-w-0">
-            <div className="font-display text-base font-bold leading-none sm:text-lg">Signal</div>
-            <div className="text-[9px] uppercase tracking-widest text-muted-foreground sm:text-[10px]">Academy</div>
+            <div className="font-display text-base font-bold leading-none sm:text-lg truncate">AI Course Creator</div>
+            <div className="text-[9px] uppercase tracking-widest text-muted-foreground sm:text-[10px]">Learning Platform</div>
           </div>
         </Link>
 

@@ -51,7 +51,7 @@ export default function Auth() {
             <Radio className="h-6 w-6 text-primary-foreground" />
           </div>
           <div>
-            <h1 className="font-display text-2xl font-bold">{mode === "signin" ? "Welcome back" : "Join Signal"}</h1>
+            <h1 className="font-display text-2xl font-bold">{mode === "signin" ? "Welcome back" : "Join AI Course Creator"}</h1>
             <p className="text-xs text-muted-foreground">Track progress and earn your certificate</p>
           </div>
         </div>
