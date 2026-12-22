@@ -13,3 +13,12 @@
   5. Compacted `AdminUpload.tsx` (file remove `X` button + AI/Manual settings switcher) and `CourseEdit.tsx` (Generation Style settings + compact dialogs + live blue/red/pulsing progress bar).
   6. Added top-right `AiUsageWidget` round progress ring with cancel/re-create controls and fixed light-mode contrast in `TopicPage.tsx`.
   7. Updated `index.html` title/description to **AI Course Creator**, set `VITE_API_URL` to `https://labapi.biomechasoft.in`, created `agent.md`/`memory.md`/`task.md`/`plan.md`, pushed `production` branch for both repos, and deployed to VPS (`lab.biomechasoft.in` & `labapi.biomechasoft.in`).
+
+## 2. Distraction-Free Lesson Reading Experience (`TopicPage.tsx`)
+- **Title**: Distraction-Free Reading Header, Settings Dialog, Zoom & Lesson Navigation
+- **Requester**: IRISHREX
+- **Steps**:
+  1. Pulled latest `production` branch.
+  2. Replaced the cluttered pill-over-pill toolbar in `TopicPage.tsx` with a clean top reading header keeping Read mode, Voice settings, Lesson graphics toggle, PYQ, Bookmarks, single magnifying-glass Zoom popover, top-right `Page X / Y`, and Settings button outside.
+  3. Moved Language selector, Play mode, Auto next after read, Sound effects, Auto scroll, Page balance check, and Edit lesson into a descriptive Reading Settings dialog.
+  4. Removed the bottom zoom/pagination bar and styled Previous/Next lesson navigation as clean bottom cards.

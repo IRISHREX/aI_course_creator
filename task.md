@@ -1,8 +1,6 @@
 # Current Tasks
 
-- [x] Update `index.html` title and description to `AI Course Creator`
-- [x] Configure `frontend/.env.production` for `https://labapi.biomechasoft.in`
-- [x] Create `agent.md`, `memory.md`, `task.md`, and `plan.md`
-- [x] Create and push `production` branch in `frontend` and `backend`
-- [x] Deploy `backend` (port `5001`) and `frontend` (`/var/www/ai-course-creator`) to VPS `vps-a1lc`
-- [x] Configure Nginx routing for `lab.biomechasoft.in` and `labapi.biomechasoft.in` and verify health
+- [x] Pull latest `production` branch
+- [x] Redesign `TopicPage.tsx` for a distraction-free reading experience (clean header, top-right page indicator, single magnifying-glass zoom, descriptive Reading Settings dialog, and elegant Previous/Next lesson cards)
+- [x] Verify `npx tsc --noEmit` and `npm run build` locally
+- [x] Commit and push to `production` branch (awaiting user confirmation before VPS deployment)

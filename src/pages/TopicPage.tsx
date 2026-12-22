@@ -10,6 +10,8 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Switch } from "@/components/ui/switch";
 import { KaraokeReadMode, karaokeSeek, type KaraokeReadModeHandle } from "@/components/KaraokeReadMode";
 import { LessonPYQButton } from "@/components/LessonPYQButton";
 import { BlockRenderer, blockToText, countWords } from "@/components/BlockRenderer";
@@ -19,7 +21,7 @@ import { LessonTerrainBackground } from "@/components/LessonTerrainBackground";
 import { ThreeParticleBackground } from "@/components/ThreeParticleBackground";
 import ThreePageBackground from "@/components/ThreePageBackground";
 import { SphericalLoader } from "@/components/SphericalLoader";
-import { ArrowLeft, ArrowRight, Edit3, Sparkles, Brain, Loader2, Bookmark, ZoomIn, ZoomOut, ChevronsRight, SearchCheck, Volume2, VolumeX, MonitorPlay, MonitorOff, Settings2, Languages, MousePointer2, Info, Play } from "lucide-react";
+import { ArrowLeft, ArrowRight, Edit3, Sparkles, Brain, Loader2, Bookmark, Search, Minus, Plus, ChevronsRight, SearchCheck, Volume2, VolumeX, MonitorPlay, MonitorOff, Settings, Languages, MousePointer2, Info, Play } from "lucide-react";
 import { PlayMode } from "@/components/PlayMode";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
@@ -70,7 +72,7 @@ export default function TopicPage() {
   const [readerZoom, setReaderZoom] = useState(100);
   const [autoAdvanceRead, setAutoAdvanceRead] = useState(false);
   const [autoScrollRead, setAutoScrollRead] = useState(true);
-  const [toolbarOpen, setToolbarOpen] = useState(true);
+  const [toolbarOpen, setToolbarOpen] = useState(false);
   const [playOpen, setPlayOpen] = useState(false);
   const readerRef = useRef<KaraokeReadModeHandle | null>(null);
   const mouseStrokeRef = useRef({ x: 0, y: 0, count: 0, lastAt: 0, dragging: false });
@@ -399,123 +401,227 @@ export default function TopicPage() {
       onMouseLeave={handleReaderMouseUp}
     >
       {lessonBackground}
-      <div className="mb-3 flex min-w-0 items-center justify-between gap-3">
-        <Button asChild variant="ghost" size="sm" className="max-w-full justify-start px-2">
-          <Link to={linkPrefix} className="min-w-0">
-            <ArrowLeft className="h-4 w-4 shrink-0 mr-1" />
-            <span className="truncate">{course?.title || "Course"}</span>
-          </Link>
-        </Button>
-        <ToolButton label={toolbarOpen ? "Hide lesson toolbar" : "Show lesson toolbar"} variant={toolbarOpen ? "neon" : "ghost"} size="icon" onClick={() => setToolbarOpen((value) => !value)}>
-          <Settings2 className="h-4 w-4" />
-        </ToolButton>
-      </div>
+      {/* Top distraction-free reading bar */}
+      <header className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-3">
+        <div className="flex items-center gap-2 min-w-0">
+          <Button asChild variant="ghost" size="sm" className="max-w-[220px] justify-start px-2 text-muted-foreground hover:text-foreground">
+            <Link to={linkPrefix} className="min-w-0">
+              <ArrowLeft className="h-4 w-4 shrink-0 mr-1.5" />
+              <span className="truncate">{course?.title || "Course"}</span>
+            </Link>
+          </Button>
+        </div>
 
-      {toolbarOpen && (
-        <div className="mb-5 rounded-2xl border border-white/10 bg-white/5 p-2 shadow-xl shadow-black/10 backdrop-blur-xl">
+        {/* Outside primary reading controls */}
         <div className="flex flex-wrap items-center gap-1.5">
-          <Select value={selectedLanguage} onValueChange={setSelectedLanguage}>
-            <SelectTrigger className="h-9 w-[170px]" aria-label="Lesson language" title="Lesson language">
-              <Languages className="mr-2 h-4 w-4 text-primary" />
-              <SelectValue placeholder="Language" />
-            </SelectTrigger>
-            <SelectContent>
-              {LESSON_LANGUAGES.map((language) => {
-                const ready = language.code === "en" || translations.some((translation) => translation.languageCode === language.code);
-                return (
-                  <SelectItem key={language.code} value={language.code}>
-                    {language.label} - {language.nativeLabel}{ready ? "" : " - AI"}
-                  </SelectItem>
-                );
-              })}
-            </SelectContent>
-          </Select>
           <KaraokeReadMode ref={readerRef} text={pageText} lang={selectedLanguage} onWordIndex={setActiveWord} autoScroll={autoScrollRead} onDone={autoAdvanceRead ? goNextPage : undefined} />
-          <ToolButton label="Play mode (cinema)" variant="neon" size="icon" onClick={() => setPlayOpen(true)}>
-            <Play className="h-4 w-4" />
-          </ToolButton>
+
           <ToolButton
-            label="Auto next after read mode"
-            variant={autoAdvanceRead ? "neon" : "ghost"}
-            size="icon"
-            onClick={() => setAutoAdvanceRead((value) => !value)}
-          >
-            <ChevronsRight className="h-4 w-4" />
-          </ToolButton>
-          <ToolButton
-            label="Lesson graphics on/off"
-            variant={lessonGraphicsOn ? "neon" : "ghost"}
+            label={lessonGraphicsOn ? "Lesson graphics: On" : "Lesson graphics: Off"}
+            variant={lessonGraphicsOn ? "secondary" : "ghost"}
             size="icon"
             onClick={() => updateCourseExperience({ lessonGraphicsEnabled: !courseSettings.lessonGraphicsEnabled })}
           >
             {lessonGraphicsOn ? <MonitorPlay className="h-4 w-4" /> : <MonitorOff className="h-4 w-4" />}
           </ToolButton>
-          <ToolButton
-            label="Sounds on/off"
-            variant={courseSettings.lessonSoundsEnabled ? "neon" : "ghost"}
-            size="icon"
-            onClick={() => updateCourseExperience({ lessonSoundsEnabled: !courseSettings.lessonSoundsEnabled })}
-          >
-            {courseSettings.lessonSoundsEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
-          </ToolButton>
-          <ToolButton
-            label="Auto scroll on/off (Ctrl+O). Read on/off uses Ctrl+I"
-            variant={autoScrollRead ? "neon" : "ghost"}
-            size="icon"
-            onClick={() => setAutoScrollRead((value) => !value)}
-          >
-            <MousePointer2 className="h-4 w-4" />
-          </ToolButton>
+
           {course && <LessonPYQButton topicId={topic.id} courseId={course.id} />}
+
           <ToolButton label="Bookmark this page" variant="ghost" size="icon" onClick={addBookmark} disabled={bookmarking}>
             {bookmarking ? <Loader2 className="h-4 w-4 animate-spin" /> : <Bookmark className="h-4 w-4" />}
           </ToolButton>
-          {isAdmin && (
-            <ToolButton label="Edit lesson" asChild variant="neon" size="icon">
-              <Link to={`${linkPrefix}/topic/${topic.slug}/edit`}><Edit3 className="h-4 w-4" /></Link>
-            </ToolButton>
-          )}
-          {selectedLanguage !== "en" && !activeTranslation && isAdmin && (
-            <ToolButton label={`Generate ${languageByCode(selectedLanguage).label} version`} variant="neon" size="icon" onClick={generateLanguageVersion} disabled={generatingLanguage}>
-              {generatingLanguage ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-            </ToolButton>
-          )}
-        </div>
-        {selectedLanguage !== "en" && !activeTranslation && (
-          <div className="mt-2 text-xs text-muted-foreground">{languageByCode(selectedLanguage).label} version is not generated yet.</div>
-        )}
-        </div>
-      )}
 
-      <div className="mb-5 grid gap-2 rounded-2xl border border-border/70 bg-card/90 p-2 shadow-sm backdrop-blur-xl sm:grid-cols-2">
-        {neighbors.prev ? (
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={() => nav(`${linkPrefix}/topic/${neighbors.prev!.slug}`)}
-            className="min-w-0 justify-start border border-border/60 bg-muted/50 text-foreground hover:bg-primary/10 hover:text-primary"
-          >
-              <ArrowLeft className="mr-2 h-4 w-4 shrink-0" />
-              <span className="truncate">Previous lesson: {neighbors.prev.title}</span>
-          </Button>
-        ) : (
-          <div className="flex h-10 items-center rounded-xl px-3 text-sm text-muted-foreground">Start of course</div>
-        )}
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button variant="ghost" size="icon" title="Zoom" aria-label="Zoom">
+                <Search className="h-4 w-4" />
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-48 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="h-7 w-7"
+                  onClick={() => setReaderZoom((z) => Math.max(85, z - 10))}
+                  aria-label="Decrease zoom"
+                >
+                  <Minus className="h-3.5 w-3.5" />
+                </Button>
+                <button
+                  type="button"
+                  onClick={() => setReaderZoom(100)}
+                  className="font-mono text-xs font-medium text-foreground hover:text-primary"
+                  title="Reset to 100%"
+                >
+                  {readerZoom}%
+                </button>
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="h-7 w-7"
+                  onClick={() => setReaderZoom((z) => Math.min(130, z + 10))}
+                  aria-label="Increase zoom"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            </PopoverContent>
+          </Popover>
 
-        {neighbors.next ? (
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={() => nav(`${linkPrefix}/topic/${neighbors.next!.slug}`)}
-            className="min-w-0 justify-start border border-border/60 bg-muted/50 text-foreground hover:bg-primary/10 hover:text-primary sm:justify-end"
+          {pages.length > 0 && (
+            <span className="rounded-md border border-border/70 bg-muted/40 px-2.5 py-1 font-mono text-xs text-foreground">
+              Page {pageIdx + 1} / {pages.length}
+            </span>
+          )}
+
+          <ToolButton
+            label="Reading settings"
+            variant={toolbarOpen ? "secondary" : "ghost"}
+            size="icon"
+            onClick={() => setToolbarOpen(true)}
           >
-              <span className="truncate">Next lesson: {neighbors.next.title}</span>
-              <ArrowRight className="ml-2 h-4 w-4 shrink-0" />
-          </Button>
-        ) : (
-          <div className="flex h-10 items-center rounded-xl px-3 text-sm text-muted-foreground sm:justify-end">End of course</div>
-        )}
-      </div>
+            <Settings className="h-4 w-4" />
+          </ToolButton>
+        </div>
+      </header>
+
+      {/* Reading Settings Dialog */}
+      <Dialog open={toolbarOpen} onOpenChange={setToolbarOpen}>
+        <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Settings className="h-4 w-4 text-primary" /> Reading Settings
+            </DialogTitle>
+            <DialogDescription>
+              Customize language, playback, scrolling, and lesson tools.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 pt-1">
+            <div className="rounded-xl border border-border/70 p-3 space-y-2">
+              <div className="flex items-center gap-2 text-sm font-medium">
+                <Languages className="h-4 w-4 text-primary" /> Lesson Language
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Switch the language used to display and read this lesson.
+              </p>
+              <div className="flex items-center gap-2">
+                <Select value={selectedLanguage} onValueChange={setSelectedLanguage}>
+                  <SelectTrigger className="h-9 flex-1" aria-label="Lesson language">
+                    <SelectValue placeholder="Language" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {LESSON_LANGUAGES.map((language) => {
+                      const ready = language.code === "en" || translations.some((translation) => translation.languageCode === language.code);
+                      return (
+                        <SelectItem key={language.code} value={language.code}>
+                          {language.label} - {language.nativeLabel}{ready ? "" : " - AI"}
+                        </SelectItem>
+                      );
+                    })}
+                  </SelectContent>
+                </Select>
+                {selectedLanguage !== "en" && !activeTranslation && isAdmin && (
+                  <Button variant="outline" size="sm" onClick={generateLanguageVersion} disabled={generatingLanguage}>
+                    {generatingLanguage ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4 mr-1" />}
+                    Generate
+                  </Button>
+                )}
+              </div>
+              {selectedLanguage !== "en" && !activeTranslation && (
+                <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                  {languageByCode(selectedLanguage).label} version is not generated yet.
+                </p>
+              )}
+            </div>
+
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 p-3">
+              <div>
+                <div className="text-sm font-medium flex items-center gap-2">
+                  <Play className="h-4 w-4 text-primary" /> Play Mode (Cinema)
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Launch a full-screen slide-by-slide walkthrough with narration.
+                </p>
+              </div>
+              <Button variant="hero" size="sm" onClick={() => { setToolbarOpen(false); setPlayOpen(true); }}>
+                Open
+              </Button>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 p-3">
+              <div>
+                <div className="text-sm font-medium flex items-center gap-2">
+                  <ChevronsRight className="h-4 w-4 text-primary" /> Auto Next After Read
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Automatically turn to the next page when Read mode finishes.
+                </p>
+              </div>
+              <Switch checked={autoAdvanceRead} onCheckedChange={setAutoAdvanceRead} />
+            </div>
+
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 p-3">
+              <div>
+                <div className="text-sm font-medium flex items-center gap-2">
+                  {courseSettings.lessonSoundsEnabled ? <Volume2 className="h-4 w-4 text-primary" /> : <VolumeX className="h-4 w-4 text-muted-foreground" />}
+                  Sound Effects
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Play subtle audio cues when interacting with lesson controls.
+                </p>
+              </div>
+              <Switch
+                checked={courseSettings.lessonSoundsEnabled}
+                onCheckedChange={(checked) => updateCourseExperience({ lessonSoundsEnabled: checked })}
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 p-3">
+              <div>
+                <div className="text-sm font-medium flex items-center gap-2">
+                  <MousePointer2 className="h-4 w-4 text-primary" /> Auto Scroll
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Keep the currently spoken sentence centered in view (Ctrl+O).
+                </p>
+              </div>
+              <Switch checked={autoScrollRead} onCheckedChange={setAutoScrollRead} />
+            </div>
+
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 p-3">
+              <div>
+                <div className="text-sm font-medium flex items-center gap-2">
+                  <SearchCheck className="h-4 w-4 text-primary" /> Page Balance Check
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Inspect how evenly text is distributed across pages.
+                </p>
+              </div>
+              <Button variant="outline" size="sm" onClick={detectPageBalance}>
+                Check
+              </Button>
+            </div>
+
+            {isAdmin && (
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 p-3">
+                <div>
+                  <div className="text-sm font-medium flex items-center gap-2">
+                    <Edit3 className="h-4 w-4 text-primary" /> Edit Lesson
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Modify lesson blocks, visualizations, or quizzes.
+                  </p>
+                </div>
+                <Button asChild variant="outline" size="sm">
+                  <Link to={`${linkPrefix}/topic/${topic.slug}/edit`}>Edit</Link>
+                </Button>
+              </div>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <div className="hidden">
         <Select value={selectedLanguage} onValueChange={setSelectedLanguage}>
@@ -573,33 +679,6 @@ export default function TopicPage() {
       </motion.div>
 
       <div className="my-5 sm:my-8"><Visualization kind={topic.visualization} /></div>
-
-      {/* Pagination header */}
-      {pages.length > 1 && (
-        <div className="mb-4 flex items-center justify-between gap-3 rounded-xl p-3 glass">
-          <div className="text-xs font-mono text-muted-foreground">Page {pageIdx + 1} of {pages.length}</div>
-          <div className="flex items-center gap-3">
-            <div className="hidden min-w-0 gap-1 sm:flex">
-              {pages.map((_, i) => (
-                <button key={i} onClick={() => setPageIdx(i)}
-                  className={`h-2 w-5 rounded-full transition-colors sm:w-8 ${i === pageIdx ? "bg-primary" : "bg-muted hover:bg-primary/40"}`} />
-              ))}
-            </div>
-            <div className="flex items-center gap-1 rounded-md border border-border/60 bg-background/40 p-1">
-              <Button variant="ghost" size="icon" className="h-7 w-7" onClick={detectPageBalance} aria-label="Detect page balance" title="Detect page balance">
-                <SearchCheck className="h-3.5 w-3.5" />
-              </Button>
-              <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setReaderZoom((z) => Math.max(85, z - 10))} aria-label="Zoom out">
-                <ZoomOut className="h-3.5 w-3.5" />
-              </Button>
-              <span className="w-8 text-center font-mono text-[10px] text-muted-foreground">{readerZoom}%</span>
-              <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setReaderZoom((z) => Math.min(130, z + 10))} aria-label="Zoom in">
-                <ZoomIn className="h-3.5 w-3.5" />
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {pages.length > 0 && (
         <>
@@ -695,6 +774,49 @@ export default function TopicPage() {
       )}
 
 
+
+      {/* Elegant Previous / Next Lesson Navigation */}
+      <nav aria-label="Lesson navigation" className="mt-10 grid gap-3 border-t border-border/70 pt-6 sm:grid-cols-2">
+        {neighbors.prev ? (
+          <button
+            type="button"
+            onClick={() => nav(`${linkPrefix}/topic/${neighbors.prev!.slug}`)}
+            className="group flex items-center gap-3 rounded-2xl border border-border/70 bg-card/80 p-4 text-left transition hover:border-primary/40 hover:bg-primary/5"
+          >
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground transition group-hover:bg-primary/10 group-hover:text-primary">
+              <ArrowLeft className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[11px] font-mono uppercase tracking-wider text-muted-foreground">Previous lesson</div>
+              <div className="truncate font-medium text-sm text-foreground group-hover:text-primary">{neighbors.prev.title}</div>
+            </div>
+          </button>
+        ) : (
+          <div className="flex items-center rounded-2xl border border-dashed border-border/50 p-4 text-xs text-muted-foreground">
+            Start of course
+          </div>
+        )}
+
+        {neighbors.next ? (
+          <button
+            type="button"
+            onClick={() => nav(`${linkPrefix}/topic/${neighbors.next!.slug}`)}
+            className="group flex items-center justify-between gap-3 rounded-2xl border border-border/70 bg-card/80 p-4 text-right transition hover:border-primary/40 hover:bg-primary/5 sm:flex-row-reverse"
+          >
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground transition group-hover:bg-primary/10 group-hover:text-primary">
+              <ArrowRight className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[11px] font-mono uppercase tracking-wider text-muted-foreground">Next lesson</div>
+              <div className="truncate font-medium text-sm text-foreground group-hover:text-primary">{neighbors.next.title}</div>
+            </div>
+          </button>
+        ) : (
+          <div className="flex items-center justify-end rounded-2xl border border-dashed border-border/50 p-4 text-xs text-muted-foreground">
+            End of course
+          </div>
+        )}
+      </nav>
 
       <PlayMode
         open={playOpen}

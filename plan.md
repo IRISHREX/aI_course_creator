@@ -2,10 +2,10 @@
 
 States: `started` | `pending` | `completed` | `updated`
 
-## Plan: Production Branch & VPS Deployment
-- **State**: `completed`
+## Plan: Distraction-Free Reading Experience (`TopicPage.tsx`)
+- **State**: `completed` (`updated` from previous deployment plan)
 - **Steps**:
-  1. `completed` — Update `frontend/index.html` branding and `frontend/.env.production` API URL.
-  2. `completed` — Add `agent.md`, `memory.md` (<300 lines), `task.md`, and `plan.md` with git pull/push and deployment-gate rules.
-  3. `completed` — Create `production` branch in both `frontend` and `backend`, commit all changes, and push to `origin/production`.
-  4. `completed` — Deploy backend on VPS port `5001` via PM2 and frontend static build via Nginx for `lab.biomechasoft.in` & `labapi.biomechasoft.in`.
+  1. `completed` — Pull `production` branch and inspect `TopicPage.tsx`.
+  2. `completed` — Keep Read, Voice settings, Lesson graphics, PYQ, Bookmarks, single Zoom magnifying glass, top-right `Page X / Y`, and Settings outside; move Language, Play mode, Auto next, Sound, Auto scroll, Page balance, and Edit lesson into Reading Settings dialog with explanations.
+  3. `completed` — Remove bottom zoom/page bar and style Previous/Next lesson navigation cleanly.
+  4. `completed` — Verify locally and push to `origin/production` (do not deploy to VPS until user confirms).
