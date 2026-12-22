@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Volume2, Pause, Play, Square, Headphones } from "lucide-react";
 import { VoiceSettingsPopover } from "@/components/VoiceSettingsPopover";
 import { useVoicePrefs, useSpeechVoices, pickVoice as pickBestVoice, speechLangMap } from "@/lib/voicePrefs";
+import { backendApi } from "@/integrations/api/client";
 
 interface Props {
   /** Plain text to read aloud. */
@@ -38,6 +39,19 @@ export const KaraokeReadMode = forwardRef<KaraokeReadModeHandle, Props>(function
   const utterIdRef = useRef(0);
   const startCharRef = useRef(0);
   const stopRequestedRef = useRef(false);
+  const aiAudioRef = useRef<HTMLAudioElement | null>(null);
+  const ttsUrlCacheRef = useRef<Map<string, string>>(new Map());
+  const activeEngineRef = useRef<"ai" | "browser">("browser");
+
+  const stopAiAudio = useCallback(() => {
+    if (aiAudioRef.current) {
+      aiAudioRef.current.onended = null;
+      aiAudioRef.current.onerror = null;
+      aiAudioRef.current.ontimeupdate = null;
+      aiAudioRef.current.pause();
+      aiAudioRef.current.removeAttribute("src");
+    }
+  }, []);
 
   const tokens = useMemo(() => tokenizeWords(text), [text]);
   const speechLang = speechLangMap[lang] || lang || "en-US";
@@ -45,77 +59,205 @@ export const KaraokeReadMode = forwardRef<KaraokeReadModeHandle, Props>(function
 
 
   useEffect(() => {
-    if (!supported) return;
     stopRequestedRef.current = true;
     utterIdRef.current += 1;
-    window.speechSynthesis.cancel();
+    stopAiAudio();
+    if (supported) window.speechSynthesis.cancel();
     utterRef.current = null;
     setState("idle");
     onWordIndex?.(null);
-  }, [supported, text, onWordIndex]);
+  }, [supported, text, onWordIndex, stopAiAudio]);
 
   const pickVoice = useCallback(() => pickBestVoice(voices, prefs, lang), [voices, prefs, lang]);
 
 
   const startFrom = useCallback((charOffset: number) => {
-    if (!supported || !text.trim()) return;
+    if (!text.trim()) return;
     const utterId = utterIdRef.current + 1;
     utterIdRef.current = utterId;
     stopRequestedRef.current = true;
-    window.speechSynthesis.cancel();
+    stopAiAudio();
+    if (supported) window.speechSynthesis.cancel();
     stopRequestedRef.current = false;
     startCharRef.current = charOffset;
-    const slice = text.slice(charOffset);
-    const u = new SpeechSynthesisUtterance(slice);
-    const v = pickVoice();
-    if (v) u.voice = v;
-    u.lang = v?.lang || speechLang;
-    u.rate = prefs.rate;
-    u.pitch = prefs.pitch;
-    u.onboundary = (ev: SpeechSynthesisEvent) => {
-      if (utterIdRef.current !== utterId) return;
-      if (ev.name && ev.name !== "word") return;
-      const absChar = startCharRef.current + (ev.charIndex || 0);
-      // find token whose range contains absChar
-      let lo = 0, hi = tokens.length - 1, found = -1;
-      while (lo <= hi) {
-        const mid = (lo + hi) >> 1;
-        const t = tokens[mid];
-        if (absChar < t.start) hi = mid - 1;
-        else if (absChar >= t.end) lo = mid + 1;
-        else { found = mid; break; }
+
+    const runBrowserSpeech = () => {
+      if (utterIdRef.current !== utterId || !supported) {
+        setState("idle");
+        return;
       }
-      if (found === -1) {
-        // fallback: nearest >= absChar
-        for (let i = 0; i < tokens.length; i++) if (tokens[i].start >= absChar) { found = i; break; }
-      }
-      const wordIndex = found >= 0 ? found : null;
-      onWordIndex?.(wordIndex);
-      if (autoScroll && wordIndex !== null) {
-        window.requestAnimationFrame(() => {
-          document.querySelector(`[data-w="${wordIndex}"]`)?.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
-        });
-      }
+      activeEngineRef.current = "browser";
+      const slice = text.slice(charOffset);
+      const u = new SpeechSynthesisUtterance(slice);
+      const v = pickVoice();
+      if (v) u.voice = v;
+      u.lang = v?.lang || speechLang;
+      u.rate = prefs.rate;
+      u.pitch = prefs.pitch;
+      u.onboundary = (ev: SpeechSynthesisEvent) => {
+        if (utterIdRef.current !== utterId) return;
+        if (ev.name && ev.name !== "word") return;
+        const absChar = startCharRef.current + (ev.charIndex || 0);
+        let lo = 0, hi = tokens.length - 1, found = -1;
+        while (lo <= hi) {
+          const mid = (lo + hi) >> 1;
+          const t = tokens[mid];
+          if (absChar < t.start) hi = mid - 1;
+          else if (absChar >= t.end) lo = mid + 1;
+          else { found = mid; break; }
+        }
+        if (found === -1) {
+          for (let i = 0; i < tokens.length; i++) if (tokens[i].start >= absChar) { found = i; break; }
+        }
+        const wordIndex = found >= 0 ? found : null;
+        onWordIndex?.(wordIndex);
+        if (autoScroll && wordIndex !== null) {
+          window.requestAnimationFrame(() => {
+            document.querySelector(`[data-w="${wordIndex}"]`)?.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
+          });
+        }
+      };
+      u.onend = () => {
+        if (utterIdRef.current !== utterId) return;
+        const wasStopped = stopRequestedRef.current;
+        setState("idle");
+        onWordIndex?.(null);
+        if (!wasStopped) onDone?.();
+      };
+      u.onerror = () => {
+        if (utterIdRef.current !== utterId) return;
+        setState("idle");
+        onWordIndex?.(null);
+      };
+      utterRef.current = u;
+      window.setTimeout(() => {
+        if (utterIdRef.current !== utterId) return;
+        window.speechSynthesis.speak(u);
+        setState("playing");
+      }, 40);
     };
-    u.onend = () => {
-      if (utterIdRef.current !== utterId) return;
-      const wasStopped = stopRequestedRef.current;
-      setState("idle");
-      onWordIndex?.(null);
-      if (!wasStopped) onDone?.();
-    };
-    u.onerror = () => {
-      if (utterIdRef.current !== utterId) return;
-      setState("idle");
-      onWordIndex?.(null);
-    };
-    utterRef.current = u;
-    window.setTimeout(() => {
-      if (utterIdRef.current !== utterId) return;
-      window.speechSynthesis.speak(u);
+
+    const useAiVoice = prefs.aiVoiceEnabled !== false && (typeof navigator === "undefined" || navigator.onLine !== false);
+    if (useAiVoice) {
+      activeEngineRef.current = "ai";
       setState("playing");
-    }, 40);
-  }, [autoScroll, onDone, onWordIndex, pickVoice, prefs.pitch, prefs.rate, speechLang, supported, text, tokens]);
+      const shortLang = lang.toLowerCase().split(/[-_]/)[0];
+      const preferredVoice = prefs.aiVoiceName && prefs.aiVoiceName.toLowerCase().startsWith(`${shortLang}-`)
+        ? prefs.aiVoiceName
+        : undefined;
+
+      // Split into <= 2000-char chunks at sentence boundaries so long pages read completely.
+      const slice = text.slice(charOffset);
+      const chunks: Array<{ text: string; startChar: number; endChar: number }> = [];
+      let cursor = 0;
+      while (cursor < slice.length) {
+        let end = Math.min(slice.length, cursor + 2000);
+        if (end < slice.length) {
+          const lastBreak = Math.max(
+            slice.lastIndexOf(". ", end),
+            slice.lastIndexOf("। ", end),
+            slice.lastIndexOf("\n", end),
+          );
+          if (lastBreak > cursor + 400) end = lastBreak + 1;
+        }
+        const chunkText = slice.slice(cursor, end).trim();
+        if (chunkText) {
+          chunks.push({ text: chunkText, startChar: charOffset + cursor, endChar: charOffset + end });
+        }
+        cursor = end;
+      }
+
+      const fetchChunkUrl = async (chunkText: string) => {
+        const norm = chunkText.replace(/\s+/g, " ").trim();
+        const cacheKey = `${lang}::${preferredVoice || "auto"}::${norm}`;
+        const cached = ttsUrlCacheRef.current.get(cacheKey);
+        if (cached) return cached;
+        const res = await backendApi.media.synthesizeTts(norm, { lang, voice: preferredVoice });
+        if (res.url) {
+          ttsUrlCacheRef.current.set(cacheKey, res.url);
+          return res.url;
+        }
+        if (res.audioBase64) {
+          return `data:${res.mimeType || "audio/mpeg"};base64,${res.audioBase64}`;
+        }
+        return "";
+      };
+
+      let lastWordIdx: number | null = null;
+      const playChunkAt = async (cIdx: number) => {
+        if (utterIdRef.current !== utterId) return;
+        if (cIdx >= chunks.length) {
+          const wasStopped = stopRequestedRef.current;
+          setState("idle");
+          onWordIndex?.(null);
+          if (!wasStopped) onDone?.();
+          return;
+        }
+        const chunk = chunks[cIdx];
+        try {
+          const audioSrc = await fetchChunkUrl(chunk.text);
+          if (utterIdRef.current !== utterId) return;
+          if (!audioSrc) {
+            runBrowserSpeech();
+            return;
+          }
+          // Prefetch next chunk in background.
+          if (cIdx + 1 < chunks.length) {
+            fetchChunkUrl(chunks[cIdx + 1].text).catch(() => undefined);
+          }
+
+          const startTokIdx = tokens.findIndex((t) => t.end > chunk.startChar);
+          const endTokIdx = tokens.reduce((acc, t, idx) => (t.start < chunk.endChar ? idx : acc), Math.max(0, startTokIdx));
+          const span = Math.max(1, endTokIdx - Math.max(0, startTokIdx) + 1);
+
+          const audio = aiAudioRef.current || new Audio();
+          aiAudioRef.current = audio;
+          audio.src = audioSrc;
+          audio.playbackRate = prefs.rate;
+
+          audio.ontimeupdate = () => {
+            if (utterIdRef.current !== utterId || !audio.duration || !Number.isFinite(audio.duration)) return;
+            const ratio = Math.min(1, Math.max(0, audio.currentTime / audio.duration));
+            const wordIndex = Math.max(0, startTokIdx) + Math.min(span - 1, Math.floor(ratio * span));
+            if (wordIndex !== lastWordIdx) {
+              lastWordIdx = wordIndex;
+              onWordIndex?.(wordIndex);
+              if (autoScroll && wordIndex % 6 === 0) {
+                window.requestAnimationFrame(() => {
+                  document.querySelector(`[data-w="${wordIndex}"]`)?.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
+                });
+              }
+            }
+          };
+
+          audio.onended = () => {
+            if (utterIdRef.current !== utterId) return;
+            playChunkAt(cIdx + 1);
+          };
+
+          audio.onerror = () => {
+            if (utterIdRef.current !== utterId) return;
+            runBrowserSpeech();
+          };
+
+          await audio.play();
+          if (utterIdRef.current !== utterId) {
+            audio.pause();
+            audio.removeAttribute("src");
+          }
+        } catch {
+          if (utterIdRef.current === utterId) {
+            runBrowserSpeech();
+          }
+        }
+      };
+
+      playChunkAt(0);
+      return;
+    }
+
+    runBrowserSpeech();
+  }, [autoScroll, lang, onDone, onWordIndex, pickVoice, prefs.aiVoiceEnabled, prefs.aiVoiceName, prefs.pitch, prefs.rate, speechLang, stopAiAudio, supported, text, tokens]);
 
   const start = useCallback(() => startFrom(0), [startFrom]);
 
@@ -137,26 +279,35 @@ export const KaraokeReadMode = forwardRef<KaraokeReadModeHandle, Props>(function
   }, [seekTo]);
 
   const togglePause = useCallback(() => {
+    if (activeEngineRef.current === "ai" && aiAudioRef.current) {
+      if (state === "playing") {
+        aiAudioRef.current.pause();
+        setState("paused");
+      } else if (state === "paused") {
+        aiAudioRef.current.play().catch(() => undefined);
+        setState("playing");
+      }
+      return;
+    }
     if (!supported) return;
     if (state === "playing") { window.speechSynthesis.pause(); setState("paused"); }
     else if (state === "paused") { window.speechSynthesis.resume(); setState("playing"); }
   }, [state, supported]);
 
   const stop = useCallback(() => {
-    if (!supported) return;
     stopRequestedRef.current = true;
     utterIdRef.current += 1;
-    window.speechSynthesis.cancel();
+    stopAiAudio();
+    if (supported) window.speechSynthesis.cancel();
     utterRef.current = null;
     setState("idle");
     onWordIndex?.(null);
-  }, [onWordIndex, supported]);
+  }, [onWordIndex, stopAiAudio, supported]);
 
   const toggleRead = useCallback(() => {
-    if (!supported) return;
     if (state === "idle") start();
     else stop();
-  }, [start, state, stop, supported]);
+  }, [start, state, stop]);
 
   useImperativeHandle(ref, () => ({
     toggleRead,
