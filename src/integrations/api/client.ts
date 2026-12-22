@@ -1958,9 +1958,26 @@ Rules:
           const sourceContext = buildLessonSourceContext(course?.source_text || "", topic.title || "", topic.summary || "");
           const lessonFlow = buildLessonFlow(topic, courseTopics);
           const customInstruction = cleanString(body.customInstruction || body.instruction);
+          const style = cleanString(body.style);
+          const isPdfVerbatim = style === "pdf_verbatim" || /follow the uploaded pdf\/source material closely/i.test(customInstruction);
           const appSettings = getAppSettings();
           const courseSettings = getCourseSettings(topic.course_id);
-          const userPrompt = `Generate a lesson on: ${topic.title}
+          const userPrompt = isPdfVerbatim
+            ? `Create a minimal, faithful lesson on: ${topic.title}
+
+Current summary: ${topic.summary || ""}
+
+Relevant source context from uploaded PDF/document:
+${sourceContext || "No matching source excerpt was available. Use the lesson title and summary only, keeping it brief."}
+
+${customInstruction ? `Style rule: ${customInstruction}\n` : ""}
+STRICT RULES FOR THIS MODE:
+1. Keep the content as close to the uploaded PDF/document as possible. Keep it minimal and concise—do NOT add extra fluff, unrelated examples, invented prerequisite links, or extra "advanced concept" sections.
+2. Use only clean text, list, table (if a table is in the source), code (if code is in the source), and highlight blocks.
+3. Do NOT generate any graph, chart, flowchart, timeline, or image blocks unless the source text explicitly contains numeric chart data or a diagram. If the PDF has no images or graphs, return ZERO image, chart, or flowchart blocks.
+4. Keep the structure simple (e.g., 3-6 focused blocks covering what is in the source).
+5. Also write exactly 4 short multiple-choice quiz questions based strictly on the source text (4 options each, exactly one correct).`
+            : `Generate a lesson on: ${topic.title}
 
 Current summary: ${topic.summary || ""}
 Mode: ${body.mode || "replace"}
@@ -2010,8 +2027,13 @@ Also write exactly 4 multiple-choice quiz questions (4 options each, exactly one
             WRITE_LESSON_PARAMETERS,
             { content: [], quiz: [] },
           );
-          const blocks = ensureExplanatoryHighlights(normalizeLessonContent(result.content || []));
-          if (blocks.length < 8) throw new Error("AI did not return enough valid lesson blocks");
+          const normalized = normalizeLessonContent(result.content || []);
+          const filtered = isPdfVerbatim
+            ? normalized.filter((block: any) => !["image", "chart", "flowchart", "timeline"].includes(String(block?.type || "")))
+            : normalized;
+          const blocks = isPdfVerbatim ? filtered : ensureExplanatoryHighlights(filtered);
+          const minBlocks = isPdfVerbatim ? 2 : 8;
+          if (blocks.length < minBlocks) throw new Error("AI did not return enough valid lesson blocks");
           const quiz = normalizeQuiz(result.quiz || []);
           if (quiz.length !== 4 && body.mode !== "continue") throw new Error("AI did not return exactly 4 valid quiz questions");
           const content = body.mode === "continue" ? [...(topic.content || []), ...blocks] : blocks;

@@ -22,3 +22,12 @@
   2. Replaced the cluttered pill-over-pill toolbar in `TopicPage.tsx` with a clean top reading header keeping Read mode, Voice settings, Lesson graphics toggle, PYQ, Bookmarks, single magnifying-glass Zoom popover, top-right `Page X / Y`, and Settings button outside.
   3. Moved Language selector, Play mode, Auto next after read, Sound effects, Auto scroll, Page balance check, and Edit lesson into a descriptive Reading Settings dialog.
   4. Removed the bottom zoom/pagination bar and styled Previous/Next lesson navigation as clean bottom cards.
+
+## 3. Minimal PDF-Verbatim Generation Mode (`client.ts` & `CourseEdit.tsx`)
+- **Title**: Strict Minimal Prompt & No Invented Graphs/Images for `pdf_verbatim` Mode
+- **Requester**: IRISHREX
+- **Steps**:
+  1. Pulled latest `production` branch.
+  2. Passed `style: genStyle` from `CourseEdit.tsx` to `generate-lesson` in `client.ts`.
+  3. Bypassed the 9-section expansion template and 8-block minimum when `style === "pdf_verbatim"`, instructing the AI to stay strictly minimal/faithful to the source PDF and stripping any invented `image`, `chart`, `flowchart`, or `timeline` blocks.
+  4. Built locally and pushed to `origin/production`.

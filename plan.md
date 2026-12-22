@@ -2,10 +2,9 @@
 
 States: `started` | `pending` | `completed` | `updated`
 
-## Plan: Distraction-Free Reading Experience (`TopicPage.tsx`)
-- **State**: `completed` (`updated` from previous deployment plan)
+## Plan: Minimal PDF-Verbatim Generation Mode
+- **State**: `completed` (`updated` from previous plan)
 - **Steps**:
-  1. `completed` — Pull `production` branch and inspect `TopicPage.tsx`.
-  2. `completed` — Keep Read, Voice settings, Lesson graphics, PYQ, Bookmarks, single Zoom magnifying glass, top-right `Page X / Y`, and Settings outside; move Language, Play mode, Auto next, Sound, Auto scroll, Page balance, and Edit lesson into Reading Settings dialog with explanations.
-  3. `completed` — Remove bottom zoom/page bar and style Previous/Next lesson navigation cleanly.
-  4. `completed` — Verify locally and push to `origin/production` (do not deploy to VPS until user confirms).
+  1. `completed` — Pull `production` branch and inspect `generate-lesson` in `client.ts`.
+  2. `completed` — Pass `style` from `CourseEdit.tsx` and use a strict minimal prompt for `pdf_verbatim` without invented graphs, charts, flowcharts, timelines, or images.
+  3. `completed` — Verify TypeScript & Vite build locally and push to `origin/production` (deploy only after user confirms).

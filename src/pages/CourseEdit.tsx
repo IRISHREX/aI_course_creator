@@ -393,7 +393,7 @@ export default function CourseEdit() {
     setFailedTopicIds((prev) => prev.filter((id) => id !== topicId));
     try {
       const { data, error } = await backendApi.functions.invoke("generate-lesson", {
-        body: { topicId, ...(activeGenInstruction ? { customInstruction: activeGenInstruction } : {}) },
+        body: { topicId, style: genStyle, ...(activeGenInstruction ? { customInstruction: activeGenInstruction } : {}) },
       });
       if (error) throw error;
       if (data?.error) throw new Error(data.error);
@@ -414,7 +414,7 @@ export default function CourseEdit() {
       setFailedTopicIds((prev) => prev.filter((id) => id !== t.id));
       try {
         const { data, error } = await backendApi.functions.invoke("generate-lesson", {
-          body: { topicId: t.id, ...(activeGenInstruction ? { customInstruction: activeGenInstruction } : {}) },
+          body: { topicId: t.id, style: genStyle, ...(activeGenInstruction ? { customInstruction: activeGenInstruction } : {}) },
         });
         if (error) throw error;
         if (data?.error) throw new Error(data.error);
