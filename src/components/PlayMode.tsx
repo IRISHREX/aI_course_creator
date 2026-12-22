@@ -90,11 +90,12 @@ export function PlayMode({ open, onClose, title, subtitle, slides, lang = "en", 
 
   useEffect(() => {
     if (!open) return;
+    if (!muted) playLessonSound("whoosh", true);
     revealControls();
     return () => {
       if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
     };
-  }, [open, revealControls]);
+  }, [open, muted, revealControls]);
   const utterIdRef = useRef(0);
   const supported = typeof window !== "undefined" && "speechSynthesis" in window;
 

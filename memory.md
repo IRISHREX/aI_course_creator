@@ -124,3 +124,4 @@
   4. Added `keystroke` sound in `lessonExperience.ts` and connected keystroke, page-change, and quiz question-change sounds in `CourseReader.tsx`, `PlayMode.tsx`, and `QuizPage.tsx`.
   5. Added Play Mode Background Music upload/management in `AdminDashboard.tsx` and `BackgroundMusicControl.tsx` in `CourseReader.tsx` and `PlayMode.tsx`, plus positional `Insert image here` in `BlockEditor.tsx`.
   6. Verified local backend and frontend builds and pushed to `origin/production`.
+- **Whoosh & Custom Sound Update**: Added `"whoosh"` sound (with optional custom URL override in `BackgroundMusicControl.tsx`), played on lesson transitions and lesson sharing in Play Mode, then deployed both backend and frontend to VPS.

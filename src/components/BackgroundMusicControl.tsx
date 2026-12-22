@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { Music, Volume2, VolumeX } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Slider } from "@/components/ui/slider";
 import { backendApi } from "@/integrations/api/client";
+import { getCustomSoundUrl, playLessonSound, setCustomSoundUrl } from "@/lib/lessonExperience";
 
 type MusicTrack = { key: string; name: string; url: string; size: number };
 
@@ -41,6 +43,7 @@ export function BackgroundMusicControl({
       return 0.22;
     }
   });
+  const [whooshUrl, setWhooshUrl] = useState(() => getCustomSoundUrl("whoosh"));
 
   useEffect(() => {
     backendApi.media
@@ -148,6 +151,30 @@ export function BackgroundMusicControl({
                 No tracks uploaded yet. Admins can upload music from the Admin Dashboard.
               </p>
             )}
+          </div>
+
+          <div className="space-y-1.5 border-t border-border/60 pt-2">
+            <div className="flex items-center justify-between">
+              <Label className="text-[11px] text-muted-foreground">Lesson transition / share whoosh</Label>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-6 px-2 text-[11px]"
+                onClick={() => playLessonSound("whoosh", true)}
+              >
+                Test
+              </Button>
+            </div>
+            <Input
+              value={whooshUrl}
+              onChange={(e) => {
+                setWhooshUrl(e.target.value);
+                setCustomSoundUrl("whoosh", e.target.value);
+              }}
+              placeholder="Built-in whoosh (or paste custom audio URL)"
+              className="h-8 text-xs"
+            />
           </div>
         </PopoverContent>
       </Popover>

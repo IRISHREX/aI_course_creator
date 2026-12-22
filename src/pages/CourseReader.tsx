@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { ArrowLeft, BookOpen, FileText, Gauge, ListTree, Maximize2, Minimize2, MonitorOff, MonitorPlay, Orbit, Pause, Play, Settings2, SkipBack, SkipForward, Sparkles, Square } from "lucide-react";
+import { ArrowLeft, BookOpen, FileText, Gauge, ListTree, Maximize2, Minimize2, MonitorOff, MonitorPlay, Orbit, Pause, Play, Settings2, Share2, SkipBack, SkipForward, Sparkles, Square } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -397,6 +398,35 @@ export default function CourseReader() {
     );
   }, [clearTimers, current, customEntry, proMode, slideLines, speakUtteranceWithWordTracking, supported]);
 
+  const prevTopicIdRef = useRef<string | undefined>(undefined);
+
+  useEffect(() => {
+    if (!current?.topicId) return;
+    if (prevTopicIdRef.current && prevTopicIdRef.current !== current.topicId) {
+      playLessonSound("whoosh", courseSettings.lessonSoundsEnabled);
+    }
+    prevTopicIdRef.current = current.topicId;
+  }, [current?.topicId, courseSettings.lessonSoundsEnabled]);
+
+  const shareLesson = useCallback(async () => {
+    playLessonSound("whoosh", courseSettings.lessonSoundsEnabled);
+    const shareUrl = current?.topicSlug && course?.slug
+      ? `${window.location.origin}/course/${course.slug}/topic/${current.topicSlug}`
+      : window.location.href;
+    const shareTitle = current?.title || course?.title || "AI Course Creator";
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: shareTitle, url: shareUrl });
+      } else {
+        await navigator.clipboard.writeText(shareUrl);
+        toast.success("Lesson link copied!");
+      }
+    } catch {
+      await navigator.clipboard.writeText(shareUrl).catch(() => undefined);
+      toast.success("Lesson link copied!");
+    }
+  }, [course?.slug, course?.title, courseSettings.lessonSoundsEnabled, current?.title, current?.topicSlug]);
+
   useEffect(() => {
     if (speechState === "playing" && typedWordCount > 0 && courseSettings.lessonSoundsEnabled) {
       playLessonSound("keystroke", true);
@@ -552,6 +582,16 @@ export default function CourseReader() {
           )}
           <VoiceSettingsPopover triggerClassName="text-white/70 hover:bg-white/10 hover:text-white" />
           <BackgroundMusicControl active />
+          <Button
+            variant="ghost"
+            size="icon"
+            className="text-white/70 hover:bg-white/10 hover:text-white"
+            onClick={shareLesson}
+            title="Share lesson"
+            aria-label="Share lesson"
+          >
+            <Share2 className="h-4 w-4" />
+          </Button>
 
           <Popover>
             <PopoverTrigger asChild>
