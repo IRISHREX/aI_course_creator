@@ -583,6 +583,31 @@ export default function CourseEdit() {
     await translateTopicBatch(topics, `Regenerated ${selectedLanguage.label} for all ${topics.length} lessons`);
   };
 
+  const regenerateExistingTranslations = async () => {
+    const existing = topics.filter((topic) => hasTranslation(topic));
+    await translateTopicBatch(existing, `Regenerated ${selectedLanguage.label} for ${existing.length} existing lessons`);
+  };
+
+  const TRANSLATION_PRESETS = [
+    { id: "terms_en", label: "Terms & terminology in English", text: "Keep all key terms, technical terminology, and acronyms in English." },
+    { id: "headings_en", label: "Headings & points in English", text: "Keep all headings, section titles, and key point labels in English." },
+    { id: "cholito", label: "Simple Cholito Bhasha", text: "Use simple, everyday, natural Cholito Bhasha (চলিত ভাষা) — avoid Sadhu Bhasha or complex words." },
+    { id: "concise", label: "Short & easy", text: "Keep explanations short, clear, and easy for beginners to follow." },
+  ];
+
+  const toggleTranslationPreset = (snippet: string) => {
+    setTranslationPrompt((prev) => {
+      const trimmed = prev.trim();
+      if (trimmed.includes(snippet)) {
+        return trimmed
+          .replace(snippet, "")
+          .replace(/\s{2,}/g, " ")
+          .trim();
+      }
+      return trimmed ? `${trimmed} ${snippet}` : snippet;
+    });
+  };
+
   const editTopicMeta = async (topic: typeof topics[number]) => {
     const unitText = window.prompt("Unit number:", String(topic.unit));
     if (unitText === null) return;
@@ -1382,12 +1407,35 @@ export default function CourseEdit() {
               </Select>
             </div>
             <div>
+              <Label className="text-xs">Quick prompt presets (click to add/remove)</Label>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {TRANSLATION_PRESETS.map((preset) => {
+                  const active = translationPrompt.includes(preset.text);
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => toggleTranslationPreset(preset.text)}
+                      className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                        active
+                          ? "border-primary bg-primary/15 text-primary"
+                          : "border-border/70 bg-background/60 text-muted-foreground hover:border-primary/40 hover:text-foreground"
+                      }`}
+                    >
+                      {active ? "✓ " : "+ "}
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <div>
               <Label className="text-xs">Optional language instruction</Label>
               <Textarea
                 rows={2}
                 value={translationPrompt}
                 onChange={(e) => setTranslationPrompt(e.target.value)}
-                placeholder="Example: keep key technical terms in English with translated explanations"
+                placeholder="Example: keep key technical terms in English with simple Cholito Bhasha explanations"
                 className="mt-1 text-xs"
               />
             </div>
@@ -1446,6 +1494,15 @@ export default function CourseEdit() {
             >
               {translatingCourse ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Languages className="h-4 w-4 mr-1" />}
               Generate missing
+            </Button>
+            <Button
+              variant="outline"
+              onClick={regenerateExistingTranslations}
+              disabled={!translatedCount || translatingCourse || batchRunning || bulkBusy}
+              title={`Regenerate ${selectedLanguage.label} for the ${translatedCount} already-generated lessons`}
+            >
+              {translatingCourse ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <RefreshCw className="h-4 w-4 mr-1" />}
+              Regenerate existing ({translatedCount})
             </Button>
             <Button
               variant="outline"

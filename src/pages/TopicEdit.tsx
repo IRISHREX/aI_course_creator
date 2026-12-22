@@ -329,6 +329,36 @@ export default function TopicEdit() {
               Generate / Regenerate
             </Button>
           </div>
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {[
+              { label: "Terms in English", text: "Keep all key terms, technical terminology, and acronyms in English." },
+              { label: "Headings & points in English", text: "Keep all headings, section titles, and key point labels in English." },
+              { label: "Simple Cholito Bhasha", text: "Use simple, everyday, natural Cholito Bhasha (চলিত ভাষা) — avoid Sadhu Bhasha." },
+            ].map((preset) => {
+              const active = translationInstruction.includes(preset.text);
+              return (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() =>
+                    setTranslationInstruction((prev) => {
+                      const t = prev.trim();
+                      if (t.includes(preset.text)) return t.replace(preset.text, "").replace(/\s{2,}/g, " ").trim();
+                      return t ? `${t} ${preset.text}` : preset.text;
+                    })
+                  }
+                  className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${
+                    active
+                      ? "border-primary bg-primary/15 text-primary"
+                      : "border-border/70 bg-background/60 text-muted-foreground hover:border-primary/40 hover:text-foreground"
+                  }`}
+                >
+                  {active ? "✓ " : "+ "}
+                  {preset.label}
+                </button>
+              );
+            })}
+          </div>
           <div className="mt-4 flex flex-wrap gap-2">
             {normalizeTranslations((topic as any).translations).length ? normalizeTranslations((topic as any).translations).map((translation) => (
               <div key={translation.languageCode} className="flex items-center gap-1.5 rounded-full border border-border/70 bg-background/40 px-3 py-1 text-xs">
