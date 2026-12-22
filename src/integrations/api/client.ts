@@ -1860,6 +1860,15 @@ export const backendApi = {
         body: JSON.stringify({ guestReadLimitSeconds }),
       });
     },
+    async getTrialDays() {
+      return api("/admin/trial-days");
+    },
+    async setTrialDays(defaultTrialDays: number) {
+      return api("/admin/trial-days", {
+        method: "PUT",
+        body: JSON.stringify({ defaultTrialDays }),
+      });
+    },
   },
   aiKeys: {
     async get() {

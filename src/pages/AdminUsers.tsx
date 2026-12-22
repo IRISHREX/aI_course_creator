@@ -41,6 +41,10 @@ export default function AdminUsers() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [guestLimit, setGuestLimit] = useState<number>(120);
   const [savingLimit, setSavingLimit] = useState(false);
+  const [trialDays, setTrialDays] = useState<number>(7);
+  const [customTrialInput, setCustomTrialInput] = useState<string>("");
+  const [trialPreset, setTrialPreset] = useState<string>("7");
+  const [savingTrial, setSavingTrial] = useState(false);
 
   const GUEST_LIMIT_OPTIONS = [
     { value: "0", label: "Instantly (0s)" },
@@ -52,17 +56,38 @@ export default function AdminUsers() {
     { value: "18000", label: "After 5 hours" },
   ];
 
+  const TRIAL_DAY_OPTIONS = [
+    { value: "7", label: "7 days" },
+    { value: "10", label: "10 days" },
+    { value: "12", label: "12 days" },
+    { value: "15", label: "15 days" },
+    { value: "30", label: "1 month (30 days)" },
+    { value: "365", label: "1 year (365 days)" },
+    { value: "custom", label: "Custom days" },
+  ];
+
   useEffect(() => { if (!aLoad && !isAdmin) nav("/"); }, [isAdmin, aLoad, nav]);
 
   const load = async () => {
     setLoading(true);
     try {
-      const [data, limitRes] = await Promise.all([
+      const [data, limitRes, trialRes] = await Promise.all([
         backendApi.adminUsers.list(),
         backendApi.auth.getGuestLimit().catch(() => ({ guestReadLimitSeconds: 120 })),
+        backendApi.adminUsers.getTrialDays().catch(() => ({ defaultTrialDays: 7 })),
       ]);
       if (typeof limitRes?.guestReadLimitSeconds === "number") {
         setGuestLimit(limitRes.guestReadLimitSeconds);
+      }
+      if (typeof trialRes?.defaultTrialDays === "number") {
+        const d = trialRes.defaultTrialDays;
+        setTrialDays(d);
+        if (["7", "10", "12", "15", "30", "365"].includes(String(d))) {
+          setTrialPreset(String(d));
+        } else {
+          setTrialPreset("custom");
+          setCustomTrialInput(String(d));
+        }
       }
       setRows((data?.users || []).map((u: any) => ({
         id: u.id,
@@ -140,6 +165,30 @@ export default function AdminUsers() {
     }
   };
 
+  const updateTrialDays = async (days: number) => {
+    if (!Number.isInteger(days) || days < 1 || days > 3650) {
+      toast.error("Enter a valid number of days (1–3650)");
+      return;
+    }
+    setSavingTrial(true);
+    try {
+      await backendApi.adminUsers.setTrialDays(days);
+      setTrialDays(days);
+      toast.success(`Auto-disable / trial duration set to ${days} day${days === 1 ? "" : "s"}`);
+    } catch (e: any) {
+      toast.error(e?.message || "Failed to update trial duration");
+    } finally {
+      setSavingTrial(false);
+    }
+  };
+
+  const handleTrialPresetChange = (value: string) => {
+    setTrialPreset(value);
+    if (value !== "custom") {
+      void updateTrialDays(Number(value));
+    }
+  };
+
   const visible = rows.filter(r =>
     !filter ||
     r.displayName?.toLowerCase().includes(filter.toLowerCase()) ||
@@ -159,25 +208,66 @@ export default function AdminUsers() {
         <Input placeholder="Search by name, email, or id…" value={filter} onChange={e => setFilter(e.target.value)} className="max-w-xs" />
       </div>
 
-      <div className="glass rounded-xl p-4 mb-5 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <div className="font-medium text-sm flex items-center gap-2">
-            <Clock className="h-4 w-4 text-primary" /> Guest Reading Login Prompt
+      <div className="grid gap-4 md:grid-cols-2 mb-5">
+        <div className="glass rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="font-medium text-sm flex items-center gap-2">
+              <Clock className="h-4 w-4 text-primary" /> Guest Reading Login Prompt
+            </div>
+            <p className="text-xs text-muted-foreground">
+              When unauthenticated visitors are prompted to log in.
+            </p>
           </div>
-          <p className="text-xs text-muted-foreground">
-            Choose when unauthenticated visitors are prompted to log in while reading a lesson.
-          </p>
+          <Select value={String(guestLimit)} onValueChange={updateGuestLimit} disabled={savingLimit}>
+            <SelectTrigger className="w-[180px]">
+              <SelectValue placeholder="Select time limit" />
+            </SelectTrigger>
+            <SelectContent>
+              {GUEST_LIMIT_OPTIONS.map((opt) => (
+                <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
-        <Select value={String(guestLimit)} onValueChange={updateGuestLimit} disabled={savingLimit}>
-          <SelectTrigger className="w-[200px]">
-            <SelectValue placeholder="Select time limit" />
-          </SelectTrigger>
-          <SelectContent>
-            {GUEST_LIMIT_OPTIONS.map((opt) => (
-              <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+
+        <div className="glass rounded-xl p-4 flex flex-col gap-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="font-medium text-sm flex items-center gap-2">
+                <Shield className="h-4 w-4 text-primary" /> Auto-Disable / Trial Duration
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Trial accounts auto-disable after {trialDays} day{trialDays === 1 ? "" : "s"} unless approved.
+              </p>
+            </div>
+            <Select value={trialPreset} onValueChange={handleTrialPresetChange} disabled={savingTrial}>
+              <SelectTrigger className="w-[180px]">
+                <SelectValue placeholder="Select duration" />
+              </SelectTrigger>
+              <SelectContent>
+                {TRIAL_DAY_OPTIONS.map((opt) => (
+                  <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          {trialPreset === "custom" && (
+            <div className="flex items-center gap-2">
+              <Input
+                type="number"
+                min={1}
+                max={3650}
+                value={customTrialInput}
+                onChange={(e) => setCustomTrialInput(e.target.value)}
+                placeholder="Enter days (e.g. 21)"
+                className="h-8 text-xs"
+              />
+              <Button size="sm" variant="hero" disabled={savingTrial} onClick={() => updateTrialDays(Number(customTrialInput))}>
+                Apply
+              </Button>
+            </div>
+          )}
+        </div>
       </div>
 
       {loading ? <div className="text-muted-foreground">Loading…</div> : (
