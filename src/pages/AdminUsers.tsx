@@ -4,45 +4,69 @@ import { backendApi } from "@/integrations/api/client";
 import { useIsAdmin } from "@/hooks/useAdmin";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Shield, ShieldCheck, User as UserIcon, Trash2, Loader2 } from "lucide-react";
+import { Shield, ShieldCheck, User as UserIcon, Trash2, Loader2, CheckCircle2, Ban, Link2, BookOpen, Clock } from "lucide-react";
 import { toast } from "sonner";
+
+interface ReadingItem {
+  topicId: string;
+  topicTitle: string;
+  courseTitle: string;
+  unit: number;
+  orderIndex: number;
+  passed: boolean;
+  bestQuizScore: number;
+  updatedAt: string;
+}
 
 interface UserRow {
   id: string;
-  display_name: string | null;
-  created_at: string;
+  email: string;
+  displayName: string | null;
+  authProvider: string;
+  accessStatus: "trial" | "approved" | "blocked";
+  trialEndsAt: string | null;
+  inviteToken?: string;
+  createdAt: string;
   roles: string[];
+  readingActivity: ReadingItem[];
 }
 
 export default function AdminUsers() {
-  const { isSuperAdmin, loading: aLoad } = useIsAdmin();
+  const { isAdmin, isSuperAdmin, loading: aLoad } = useIsAdmin();
   const nav = useNavigate();
   const [rows, setRows] = useState<UserRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  useEffect(() => { if (!aLoad && !isSuperAdmin) nav("/"); }, [isSuperAdmin, aLoad, nav]);
+  useEffect(() => { if (!aLoad && !isAdmin) nav("/"); }, [isAdmin, aLoad, nav]);
 
   const load = async () => {
     setLoading(true);
-    const [{ data: profiles }, { data: roles }] = await Promise.all([
-      backendApi.from("profiles").select("id, display_name, created_at").order("created_at", { ascending: false }),
-      backendApi.from("user_roles").select("user_id, role"),
-    ]);
-    const byUser = new Map<string, string[]>();
-    (roles || []).forEach((r: any) => {
-      const arr = byUser.get(r.user_id) || []; arr.push(r.role); byUser.set(r.user_id, arr);
-    });
-    setRows((profiles || []).map((p: any) => ({
-      id: p.id, display_name: p.display_name, created_at: p.created_at, roles: byUser.get(p.id) || ["user"],
-    })));
-    setLoading(false);
+    try {
+      const data = await backendApi.adminUsers.list();
+      setRows((data?.users || []).map((u: any) => ({
+        id: u.id,
+        email: u.email,
+        displayName: u.displayName || null,
+        authProvider: u.authProvider || "email",
+        accessStatus: u.accessStatus || "trial",
+        trialEndsAt: u.trialEndsAt || null,
+        inviteToken: u.inviteToken || "",
+        createdAt: u.createdAt,
+        roles: Array.isArray(u.roles) ? u.roles.map((r: any) => r.role) : ["user"],
+        readingActivity: Array.isArray(u.readingActivity) ? u.readingActivity : [],
+      })));
+    } catch (e: any) {
+      toast.error(e?.message || "Failed to load users");
+    } finally {
+      setLoading(false);
+    }
   };
-  useEffect(() => { load(); }, []);
+  useEffect(() => { if (isAdmin) void load(); }, [isAdmin]);
 
   if (aLoad) return <div className="container py-20 text-muted-foreground">Loading…</div>;
-  if (!isSuperAdmin) return null;
+  if (!isAdmin) return null;
 
   const setRole = async (userId: string, role: "admin" | "super_admin", grant: boolean) => {
     setBusyId(userId);
@@ -55,13 +79,39 @@ export default function AdminUsers() {
         if (error) throw error;
       }
       toast.success(`${grant ? "Granted" : "Revoked"} ${role}`);
-      load();
+      void load();
     } catch (e: any) { toast.error(e.message || "Failed"); }
     finally { setBusyId(null); }
   };
 
+  const setAccess = async (userId: string, status: "trial" | "approved" | "blocked", extendDays?: number) => {
+    setBusyId(userId);
+    try {
+      await backendApi.adminUsers.setAccess(userId, status, extendDays);
+      toast.success(status === "approved" ? "User approved to read" : status === "blocked" ? "User blocked" : "7-day trial updated");
+      void load();
+    } catch (e: any) {
+      toast.error(e?.message || "Could not update access");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const copyInviteLink = async (user: UserRow) => {
+    if (!user.inviteToken) {
+      toast.error("No invite link token available for this user");
+      return;
+    }
+    const url = `${window.location.origin}/auth?invite=${encodeURIComponent(user.inviteToken)}`;
+    await navigator.clipboard.writeText(url);
+    toast.success(`Copied approval link for ${user.email}`);
+  };
+
   const visible = rows.filter(r =>
-    !filter || r.display_name?.toLowerCase().includes(filter.toLowerCase()) || r.id.includes(filter)
+    !filter ||
+    r.displayName?.toLowerCase().includes(filter.toLowerCase()) ||
+    r.email?.toLowerCase().includes(filter.toLowerCase()) ||
+    r.id.includes(filter)
   );
 
   return (
@@ -69,50 +119,107 @@ export default function AdminUsers() {
       <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
         <div>
           <h1 className="font-display text-3xl font-bold flex items-center gap-2">
-            <Shield className="h-6 w-6 text-primary" /> User Management
+            <Shield className="h-6 w-6 text-primary" /> Users, Access & Reading Activity
           </h1>
-          <p className="text-muted-foreground text-sm">{rows.length} users</p>
+          <p className="text-muted-foreground text-sm">{rows.length} users · approve readers, send invite links, and see who is reading what</p>
         </div>
-        <Input placeholder="Search by name or id…" value={filter} onChange={e => setFilter(e.target.value)} className="max-w-xs" />
+        <Input placeholder="Search by name, email, or id…" value={filter} onChange={e => setFilter(e.target.value)} className="max-w-xs" />
       </div>
 
       {loading ? <div className="text-muted-foreground">Loading…</div> : (
-        <div className="space-y-2">
+        <div className="space-y-3">
           {visible.map(r => {
             const isSA = r.roles.includes("super_admin");
             const isA = r.roles.includes("admin");
+            const daysLeft = r.trialEndsAt
+              ? Math.max(0, Math.ceil((new Date(r.trialEndsAt).getTime() - Date.now()) / (24 * 60 * 60 * 1000)))
+              : 0;
             return (
-              <div key={r.id} className="glass rounded-xl p-4 flex items-center justify-between flex-wrap gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="h-10 w-10 rounded-full bg-primary/10 grid place-items-center">
-                    {isSA ? <ShieldCheck className="h-5 w-5 text-primary" /> : isA ? <Shield className="h-5 w-5 text-primary" /> : <UserIcon className="h-5 w-5 text-muted-foreground" />}
-                  </div>
-                  <div className="min-w-0">
-                    <div className="font-medium truncate">{r.display_name || "—"}</div>
-                    <div className="text-xs font-mono text-muted-foreground truncate">{r.id}</div>
-                    <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
-                      {isSA && <span className="text-primary mr-2">super admin</span>}
-                      {isA && <span className="mr-2">admin</span>}
-                      <span>· joined {new Date(r.created_at).toLocaleDateString()}</span>
+              <div key={r.id} className="glass rounded-xl p-4 space-y-3">
+                <div className="flex items-center justify-between flex-wrap gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="h-10 w-10 rounded-full bg-primary/10 grid place-items-center shrink-0">
+                      {isSA ? <ShieldCheck className="h-5 w-5 text-primary" /> : isA ? <Shield className="h-5 w-5 text-primary" /> : <UserIcon className="h-5 w-5 text-muted-foreground" />}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-medium truncate flex items-center gap-2 flex-wrap">
+                        <span>{r.displayName || "—"}</span>
+                        <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-mono uppercase text-muted-foreground">
+                          {r.authProvider}
+                        </span>
+                        {r.accessStatus === "approved" ? (
+                          <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+                            Approved
+                          </span>
+                        ) : r.accessStatus === "blocked" ? (
+                          <span className="rounded-full bg-red-500/15 px-2 py-0.5 text-[10px] font-medium text-red-600 dark:text-red-400">
+                            Blocked
+                          </span>
+                        ) : (
+                          <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400 inline-flex items-center gap-1">
+                            <Clock className="h-3 w-3" /> 7d Trial ({daysLeft}d left)
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs font-mono text-muted-foreground truncate">{r.email}</div>
+                      <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                        {isSA && <span className="text-primary mr-2">super admin</span>}
+                        {isA && <span className="mr-2">admin</span>}
+                        <span>joined {new Date(r.createdAt).toLocaleDateString()}</span>
+                      </div>
                     </div>
                   </div>
-                </div>
-                <div className="flex gap-2 flex-wrap">
-                  {busyId === r.id ? <Loader2 className="h-4 w-4 animate-spin" /> : (
-                    <>
-                      <Button size="sm" variant={isA ? "ghost" : "neon"} onClick={() => setRole(r.id, "admin", !isA)}>
-                        {isA ? "Revoke admin" : "Make admin"}
+
+                  <div className="flex gap-1.5 flex-wrap">
+                    {r.accessStatus !== "approved" && (
+                      <Button variant="hero" size="sm" disabled={busyId === r.id} onClick={() => setAccess(r.id, "approved")}>
+                        <CheckCircle2 className="h-3.5 w-3.5 mr-1" /> Allow to read
                       </Button>
-                      <Button size="sm" variant={isSA ? "ghost" : "hero"} onClick={() => setRole(r.id, "super_admin", !isSA)}>
-                        {isSA ? "Revoke super" : "Make super admin"}
+                    )}
+                    {r.accessStatus !== "blocked" && (
+                      <Button variant="outline" size="sm" disabled={busyId === r.id} onClick={() => setAccess(r.id, "blocked")}>
+                        <Ban className="h-3.5 w-3.5 mr-1" /> Block
                       </Button>
-                    </>
-                  )}
+                    )}
+                    <Button variant="outline" size="sm" disabled={busyId === r.id} onClick={() => copyInviteLink(r)} title="Copy approval link to send to user">
+                      <Link2 className="h-3.5 w-3.5 mr-1" /> Copy link
+                    </Button>
+                    {isSuperAdmin && (
+                      <>
+                        <Button variant="outline" size="sm" disabled={busyId === r.id} onClick={() => setRole(r.id, "admin", !isA)}>
+                          {busyId === r.id ? <Loader2 className="h-3 w-3 animate-spin" /> : isA ? "Revoke admin" : "Make admin"}
+                        </Button>
+                        <Button variant="destructive" size="sm" disabled={busyId === r.id} onClick={async () => {
+                          if (!confirm("Delete this user?")) return;
+                          await backendApi.from("profiles").delete().eq("id", r.id);
+                          toast.success("Deleted");
+                          void load();
+                        }}>
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </>
+                    )}
+                  </div>
                 </div>
+
+                {r.readingActivity.length > 0 && (
+                  <div className="rounded-lg border border-border/50 bg-background/40 p-2.5 text-xs">
+                    <div className="font-medium text-muted-foreground mb-1.5 flex items-center gap-1.5">
+                      <BookOpen className="h-3.5 w-3.5 text-primary" /> Currently reading / recently viewed:
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {r.readingActivity.slice(0, 6).map((item) => (
+                        <span key={item.topicId} className="inline-flex items-center gap-1 rounded-md border border-border/60 bg-muted/40 px-2 py-0.5 text-[11px]">
+                          <span className="font-medium">{item.courseTitle}</span>
+                          <span className="text-muted-foreground">· {item.unit}.{item.orderIndex} {item.topicTitle}</span>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             );
           })}
-          {visible.length === 0 && <div className="text-muted-foreground text-center py-10">No users match.</div>}
         </div>
       )}
     </div>

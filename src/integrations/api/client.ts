@@ -154,8 +154,16 @@ async function makeSession() {
         role: "authenticated",
         email: user.email,
         created_at: user.createdAt || new Date(0).toISOString(),
-        user_metadata: { display_name: user.displayName },
-        app_metadata: { roles },
+        user_metadata: {
+          display_name: user.displayName,
+          auth_provider: user.authProvider || "email",
+        },
+        app_metadata: {
+          roles,
+          access_status: user.accessStatus || "trial",
+          trial_ends_at: user.trialEndsAt,
+          has_access: user.hasAccess !== false,
+        },
       },
     };
   } catch {
@@ -1810,6 +1818,38 @@ export const backendApi = {
     },
     async getUser() {
       return { data: { user: currentUserFromToken(localStorage.getItem(TOKEN_KEY)) }, error: null };
+    },
+    setToken(token: string) {
+      localStorage.setItem(TOKEN_KEY, token);
+      emitAuth();
+    },
+    oauthUrl(provider: "google" | "facebook" | "github", redirect = "/courses") {
+      return `${API_URL}/auth/oauth/${provider}?redirect=${encodeURIComponent(redirect)}`;
+    },
+    async getOAuthProviders() {
+      return api("/auth/oauth/providers");
+    },
+    async acceptInvite(inviteToken: string) {
+      const data = await api("/auth/accept-invite", {
+        method: "POST",
+        body: JSON.stringify({ inviteToken }),
+      });
+      if (data?.token) {
+        localStorage.setItem(TOKEN_KEY, data.token);
+        emitAuth();
+      }
+      return data;
+    },
+  },
+  adminUsers: {
+    async list(q = "") {
+      return api(`/admin/users${q ? `?q=${encodeURIComponent(q)}` : ""}`);
+    },
+    async setAccess(userId: string, accessStatus: "trial" | "approved" | "blocked", extendDays?: number) {
+      return api(`/admin/users/${encodeURIComponent(userId)}/access`, {
+        method: "PATCH",
+        body: JSON.stringify({ accessStatus, ...(extendDays ? { extendDays } : {}) }),
+      });
     },
   },
   aiKeys: {

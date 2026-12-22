@@ -21,7 +21,8 @@ import { LessonTerrainBackground } from "@/components/LessonTerrainBackground";
 import { ThreeParticleBackground } from "@/components/ThreeParticleBackground";
 import ThreePageBackground from "@/components/ThreePageBackground";
 import { SphericalLoader } from "@/components/SphericalLoader";
-import { ArrowLeft, ArrowRight, Edit3, Sparkles, Brain, Loader2, Bookmark, Search, Minus, Plus, ChevronsRight, SearchCheck, Volume2, VolumeX, MonitorPlay, MonitorOff, Settings, Languages, MousePointer2, Info, Play } from "lucide-react";
+import { ArrowLeft, ArrowRight, Edit3, Sparkles, Brain, Loader2, Bookmark, Search, Minus, Plus, ChevronsRight, SearchCheck, Volume2, VolumeX, MonitorPlay, MonitorOff, Settings, Languages, MousePointer2, Info, Play, Clock, Lock } from "lucide-react";
+import { AuthGateModal } from "@/components/AuthGateModal";
 import { PlayMode } from "@/components/PlayMode";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
@@ -55,7 +56,7 @@ function ToolButton({
 export default function TopicPage() {
   const { courseSlug, slug } = useParams();
   const nav = useNavigate();
-  const { user } = useAuth();
+  const { user, accessStatus, trialDaysLeft, hasAccess, signOut } = useAuth();
   const { isAdmin } = useIsAdmin();
   const { course } = useCourseBySlug(courseSlug);
   const [courseSettings, setCourseSettingsValue] = useCourseSettings(course?.id);
@@ -74,6 +75,14 @@ export default function TopicPage() {
   const [autoAdvanceRead, setAutoAdvanceRead] = useState(false);
   const [autoScrollRead, setAutoScrollRead] = useState(true);
   const [toolbarOpen, setToolbarOpen] = useState(false);
+  const [guestLocked, setGuestLocked] = useState(() => {
+    if (typeof window === "undefined") return false;
+    return Number(localStorage.getItem("ignouprep.guest.readSeconds") || "0") >= 120;
+  });
+  const [guestSeconds, setGuestSeconds] = useState(() => {
+    if (typeof window === "undefined") return 0;
+    return Number(localStorage.getItem("ignouprep.guest.readSeconds") || "0");
+  });
   const [playOpen, setPlayOpen] = useState(false);
   const readerRef = useRef<KaraokeReadModeHandle | null>(null);
   const mouseStrokeRef = useRef({ x: 0, y: 0, count: 0, lastAt: 0, dragging: false });
@@ -104,6 +113,28 @@ export default function TopicPage() {
   // markViewed is intentionally keyed to identity changes, not every progress refresh.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { if (topic && user) markViewed(topic.id); }, [topic?.id, user?.id]);
+  useEffect(() => {
+    if (user || !topic) {
+      setGuestLocked(false);
+      return;
+    }
+    if (guestSeconds >= 120) {
+      setGuestLocked(true);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setGuestSeconds((prev) => {
+        const next = prev + 1;
+        try { localStorage.setItem("ignouprep.guest.readSeconds", String(next)); } catch { /* ignore */ }
+        if (next >= 120) {
+          setGuestLocked(true);
+          window.clearInterval(timer);
+        }
+        return next;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [user, topic?.id, guestSeconds >= 120]);
 
   const translations = useMemo(() => normalizeTranslations(topic?.translations), [topic?.translations]);
   const activeTranslation = useMemo(
@@ -194,6 +225,28 @@ export default function TopicPage() {
   }, [goNextPage, goPreviousPage]);
 
   if (!topic) return <SphericalLoader className="container py-20" label="Loading lesson" />;
+
+  if (user && !hasAccess) {
+    return (
+      <div className="container max-w-lg py-20 text-center">
+        <div className="glass rounded-2xl p-8 space-y-4">
+          <Lock className="h-10 w-10 mx-auto text-destructive" />
+          <h1 className="font-display text-2xl font-bold">
+            {accessStatus === "blocked" ? "Access Restricted" : "7-Day Free Trial Ended"}
+          </h1>
+          <p className="text-sm text-muted-foreground">
+            {accessStatus === "blocked"
+              ? "Your account access has been paused by the administrator."
+              : "Your 7-day free trial has ended. Please ask the administrator to approve your account or open your approval link."}
+          </p>
+          <div className="flex justify-center gap-2 pt-2">
+            <Button asChild variant="outline"><Link to={`/course/${courseSlug}`}>Back to course</Link></Button>
+            <Button variant="ghost" onClick={() => void signOut()}>Sign out</Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
   const p = progress[topic.id];
 
   const generateExtraQuiz = async () => {
@@ -407,6 +460,23 @@ export default function TopicPage() {
     >
       {lessonBackground}
       {/* Top distraction-free reading bar */}
+      {user && accessStatus === "trial" && !isAdmin && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/25 bg-primary/5 px-3 py-2 text-xs text-primary">
+          <span className="flex items-center gap-1.5 font-medium">
+            <Clock className="h-3.5 w-3.5" />
+            7-Day Free Trial · {trialDaysLeft} day{trialDaysLeft === 1 ? "" : "s"} left
+          </span>
+          <span className="text-muted-foreground">Full permanent access unlocks once approved by admin.</span>
+        </div>
+      )}
+      {!user && !guestLocked && (
+        <div className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-border/70 bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground">
+          <span>Free preview · {Math.max(0, 120 - guestSeconds)}s remaining before sign-in prompt</span>
+          <button type="button" onClick={() => setGuestLocked(true)} className="font-medium text-primary hover:underline">
+            Sign in / 7-day trial
+          </button>
+        </div>
+      )}
       <header className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-3">
         <div className="flex items-center gap-2 min-w-0">
           <Button asChild variant="ghost" size="sm" className="max-w-[220px] justify-start px-2 text-muted-foreground hover:text-foreground">
@@ -832,6 +902,14 @@ export default function TopicPage() {
         lang={selectedLanguage}
         initialIndex={pageIdx}
       />
+
+      {!user && (
+        <AuthGateModal
+          open={guestLocked}
+          locked={true}
+          redirectTo={`${linkPrefix}/topic/${topic.slug}`}
+        />
+      )}
     </div>
   );
 }

@@ -2,10 +2,10 @@
 
 States: `started` | `pending` | `completed` | `updated`
 
-## Plan: Lesson Content & Reading Progress Indicators
+## Plan: OAuth, 2-Min Reading Gate, 7-Day Trial & Admin Approval
 - **State**: `completed` (`updated` from previous plan)
 - **Steps**:
-  1. `completed` — Pull `production` branch and inspect `CourseDetail.tsx` and `TopicPage.tsx`.
-  2. `completed` — Add `readingProgress.ts` and track page-level reading completion in `TopicPage.tsx`.
-  3. `completed` — Show content amount, `No content` state, reading progress bar, and quiz best score cleanly in `CourseDetail.tsx`.
-  4. `completed` — Build locally and push to `origin/production` (deploy only after user confirms).
+  1. `completed` — Pull `production` branch in both repositories.
+  2. `completed` — Implement backend OAuth 2.0 (Google, Facebook, GitHub), 7-day trial, approval link redemption, and reading activity endpoints.
+  3. `completed` — Implement frontend 2-minute guest reading gate, `AuthGateModal`, `Auth.tsx` OAuth/invite handling, trial banner, and `AdminUsers.tsx` approval + reading activity view.
+  4. `completed` — Build locally and push to `origin/production` in both repos (deploy only after user confirms).

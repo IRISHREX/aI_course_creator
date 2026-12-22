@@ -59,3 +59,13 @@
   2. Created `readingProgress.ts` and hooked `saveLessonReadingProgress` into `TopicPage.tsx` (ignoring empty lessons and clamping page bounds).
   3. Updated `CourseDetail.tsx` lesson cards to distinguish empty lessons (`No content` dashed card) from populated ones (`N blocks · ~Xm`), display a mini reading progress bar (`X% read`), and only show `quiz best` when a quiz was attempted.
   4. Verified TypeScript + Vite build locally and pushed to `origin/production`.
+
+## 7. OAuth (Google, Facebook, GitHub), 2-Min Reading Gate, 7-Day Trial & Admin Approval
+- **Title**: OAuth Sign-In/Sign-Up, 2-Minute Guest Reading Gate, 7-Day Free Trial & Reader Activity Tracking
+- **Requester**: IRISHREX
+- **Steps**:
+  1. Pulled latest `production` branch in both `backend` and `frontend`.
+  2. Added `authProvider`, `providerId`, `accessStatus` (`trial`/`approved`/`blocked`), `trialEndsAt` (+7 days), and `inviteToken` to `userSchema` in `backend/src/db.ts`.
+  3. Added `/auth/oauth/:provider` + `/callback` (Google, Facebook, GitHub), `/auth/accept-invite`, and trial/approval status in `/auth/me` (`backend/src/routes/auth.ts`).
+  4. Updated `GET /admin/users` and added `PATCH /admin/users/:id/access` in `backend/src/routes/admin.ts` to expose reading activity ("who is reading what") and allow approving, blocking, or copying approval links.
+  5. Added `AuthGateModal.tsx`, updated `Auth.tsx`, `useAuth.tsx`, `TopicPage.tsx` (120s guest gate + 7-day trial tab + access lock), and `AdminUsers.tsx`, verified builds locally, and pushed `production` in both repos.
