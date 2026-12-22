@@ -411,7 +411,11 @@ export default function CourseEdit() {
     } catch (e: any) {
       setFailedTopicIds((prev) => prev.includes(topicId) ? prev : [...prev, topicId]);
       toast.error(e.message || "Generation failed");
-    } finally { setGenerating(null); }
+    } finally {
+      setGenerating(null);
+      setStoppingBatch(false);
+      stopBatchRef.current = false;
+    }
   };
 
   const stopGeneration = () => {
@@ -1350,7 +1354,17 @@ export default function CourseEdit() {
           <div className="space-y-3">
             <div>
               <Label className="text-xs">Target language</Label>
-              <Select value={translationLanguage} onValueChange={setTranslationLanguage}>
+              <Select
+                value={translationLanguage}
+                onValueChange={(val) => {
+                  setTranslationLanguage(val);
+                  if (!translatingCourse) {
+                    setTranslationTotalCount(0);
+                    setTranslationDoneCount(0);
+                    setFailedTranslationIds([]);
+                  }
+                }}
+              >
                 <SelectTrigger className="mt-1">
                   <SelectValue placeholder="Language" />
                 </SelectTrigger>

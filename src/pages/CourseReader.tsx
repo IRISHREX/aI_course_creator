@@ -296,15 +296,16 @@ export default function CourseReader() {
     };
   }, [activeTranslation, rawCurrent]);
 
-  const activeLangMeta = languageByCode(selectedLang);
-  const effectiveAiVoice = aiVoiceName.toLowerCase().startsWith(`${selectedLang.toLowerCase()}-`)
+  const effectiveLang = activeTranslation ? selectedLang : "en";
+  const activeLangMeta = languageByCode(effectiveLang);
+  const effectiveAiVoice = aiVoiceName.toLowerCase().startsWith(`${effectiveLang.toLowerCase()}-`)
     ? aiVoiceName
     : undefined;
   const progress = slides.length ? ((slideIndex + 1) / slides.length) * 100 : 0;
   const customEntry = current ? entries[current.id] || "" : "";
   const readText = current ? [customEntry, current.narration].filter(Boolean).join(". ") : "";
   const supported = typeof window !== "undefined" && "speechSynthesis" in window;
-  const selectedVoice = useMemo(() => pickVoice(voices, prefs, selectedLang), [prefs, selectedLang, voices]);
+  const selectedVoice = useMemo(() => pickVoice(voices, prefs, effectiveLang), [effectiveLang, prefs, voices]);
   const readerBackground = courseSettings.lessonGraphicsEnabled ? (
     courseSettings.lessonVisualStyle === "particles" ? <ThreeParticleBackground className="fixed opacity-40" /> :
     courseSettings.lessonVisualStyle === "orbit" ? <ThreePageBackground className="fixed opacity-55" /> :
@@ -481,15 +482,15 @@ export default function CourseReader() {
     if (!aiVoiceEnabled || !rawText?.trim()) return;
     if (typeof navigator !== "undefined" && navigator.onLine === false) return;
     const normalizedKey = rawText.replace(/\s+/g, " ").trim().slice(0, 2500);
-    const cacheKey = `${selectedLang}::${effectiveAiVoice || "auto"}::${normalizedKey}`;
+    const cacheKey = `${effectiveLang}::${effectiveAiVoice || "auto"}::${normalizedKey}`;
     if (!normalizedKey || ttsUrlCacheRef.current.has(cacheKey)) return;
     backendApi.media
-      .synthesizeTts(normalizedKey, { lang: selectedLang, voice: effectiveAiVoice })
+      .synthesizeTts(normalizedKey, { lang: effectiveLang, voice: effectiveAiVoice })
       .then((res) => {
         if (res.url) ttsUrlCacheRef.current.set(cacheKey, res.url);
       })
       .catch(() => undefined);
-  }, [aiVoiceEnabled, effectiveAiVoice, selectedLang]);
+  }, [aiVoiceEnabled, effectiveAiVoice, effectiveLang]);
 
   const speakUtteranceWithWordTracking = useCallback((
     text: string,
@@ -597,14 +598,14 @@ export default function CourseReader() {
 
     if (aiVoiceEnabled && (typeof navigator === "undefined" || navigator.onLine !== false)) {
       const normalizedKey = text.replace(/\s+/g, " ").trim().slice(0, 2500);
-      const cacheKey = `${selectedLang}::${effectiveAiVoice || "auto"}::${normalizedKey}`;
+      const cacheKey = `${effectiveLang}::${effectiveAiVoice || "auto"}::${normalizedKey}`;
       setTypedWordCount(Math.max(1, wordOffset + 1));
 
       (async () => {
         try {
           let audioSrc = ttsUrlCacheRef.current.get(cacheKey);
           if (!audioSrc) {
-            const res = await backendApi.media.synthesizeTts(normalizedKey, { lang: selectedLang, voice: effectiveAiVoice });
+            const res = await backendApi.media.synthesizeTts(normalizedKey, { lang: effectiveLang, voice: effectiveAiVoice });
             if (readTokenRef.current !== token) return;
             if (res.url) {
               audioSrc = res.url;
@@ -666,7 +667,7 @@ export default function CourseReader() {
     }
 
     runBrowserSpeech();
-  }, [aiVoiceEnabled, effectiveAiVoice, selectedLang, selectedVoice, speed, supported]);
+  }, [aiVoiceEnabled, effectiveAiVoice, effectiveLang, selectedVoice, speed, supported]);
 
   const skipWords = useCallback((delta: number) => {
     const active = currentSpokenRef.current;
