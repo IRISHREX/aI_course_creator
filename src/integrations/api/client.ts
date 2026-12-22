@@ -1829,6 +1829,9 @@ export const backendApi = {
     async getOAuthProviders() {
       return api("/auth/oauth/providers");
     },
+    async getGuestLimit() {
+      return api("/auth/guest-limit");
+    },
     async acceptInvite(inviteToken: string) {
       const data = await api("/auth/accept-invite", {
         method: "POST",
@@ -1849,6 +1852,12 @@ export const backendApi = {
       return api(`/admin/users/${encodeURIComponent(userId)}/access`, {
         method: "PATCH",
         body: JSON.stringify({ accessStatus, ...(extendDays ? { extendDays } : {}) }),
+      });
+    },
+    async setGuestLimit(guestReadLimitSeconds: number) {
+      return api("/admin/guest-limit", {
+        method: "PUT",
+        body: JSON.stringify({ guestReadLimitSeconds }),
       });
     },
   },

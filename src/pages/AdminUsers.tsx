@@ -4,6 +4,7 @@ import { backendApi } from "@/integrations/api/client";
 import { useIsAdmin } from "@/hooks/useAdmin";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Shield, ShieldCheck, User as UserIcon, Trash2, Loader2, CheckCircle2, Ban, Link2, BookOpen, Clock } from "lucide-react";
 import { toast } from "sonner";
 
@@ -38,13 +39,31 @@ export default function AdminUsers() {
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [guestLimit, setGuestLimit] = useState<number>(120);
+  const [savingLimit, setSavingLimit] = useState(false);
+
+  const GUEST_LIMIT_OPTIONS = [
+    { value: "0", label: "Instantly (0s)" },
+    { value: "15", label: "After 15 seconds" },
+    { value: "30", label: "After 30 seconds" },
+    { value: "120", label: "After 2 minutes" },
+    { value: "300", label: "After 5 minutes" },
+    { value: "3600", label: "After 1 hour" },
+    { value: "18000", label: "After 5 hours" },
+  ];
 
   useEffect(() => { if (!aLoad && !isAdmin) nav("/"); }, [isAdmin, aLoad, nav]);
 
   const load = async () => {
     setLoading(true);
     try {
-      const data = await backendApi.adminUsers.list();
+      const [data, limitRes] = await Promise.all([
+        backendApi.adminUsers.list(),
+        backendApi.auth.getGuestLimit().catch(() => ({ guestReadLimitSeconds: 120 })),
+      ]);
+      if (typeof limitRes?.guestReadLimitSeconds === "number") {
+        setGuestLimit(limitRes.guestReadLimitSeconds);
+      }
       setRows((data?.users || []).map((u: any) => ({
         id: u.id,
         email: u.email,
@@ -107,6 +126,20 @@ export default function AdminUsers() {
     toast.success(`Copied approval link for ${user.email}`);
   };
 
+  const updateGuestLimit = async (value: string) => {
+    const seconds = Number(value);
+    setGuestLimit(seconds);
+    setSavingLimit(true);
+    try {
+      await backendApi.adminUsers.setGuestLimit(seconds);
+      toast.success("Guest login prompt timer updated");
+    } catch (e: any) {
+      toast.error(e?.message || "Failed to update timer");
+    } finally {
+      setSavingLimit(false);
+    }
+  };
+
   const visible = rows.filter(r =>
     !filter ||
     r.displayName?.toLowerCase().includes(filter.toLowerCase()) ||
@@ -124,6 +157,27 @@ export default function AdminUsers() {
           <p className="text-muted-foreground text-sm">{rows.length} users · approve readers, send invite links, and see who is reading what</p>
         </div>
         <Input placeholder="Search by name, email, or id…" value={filter} onChange={e => setFilter(e.target.value)} className="max-w-xs" />
+      </div>
+
+      <div className="glass rounded-xl p-4 mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div className="font-medium text-sm flex items-center gap-2">
+            <Clock className="h-4 w-4 text-primary" /> Guest Reading Login Prompt
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Choose when unauthenticated visitors are prompted to log in while reading a lesson.
+          </p>
+        </div>
+        <Select value={String(guestLimit)} onValueChange={updateGuestLimit} disabled={savingLimit}>
+          <SelectTrigger className="w-[200px]">
+            <SelectValue placeholder="Select time limit" />
+          </SelectTrigger>
+          <SelectContent>
+            {GUEST_LIMIT_OPTIONS.map((opt) => (
+              <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
 
       {loading ? <div className="text-muted-foreground">Loading…</div> : (

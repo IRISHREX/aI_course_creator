@@ -75,14 +75,12 @@ export default function TopicPage() {
   const [autoAdvanceRead, setAutoAdvanceRead] = useState(false);
   const [autoScrollRead, setAutoScrollRead] = useState(true);
   const [toolbarOpen, setToolbarOpen] = useState(false);
-  const [guestLocked, setGuestLocked] = useState(() => {
-    if (typeof window === "undefined") return false;
-    return Number(localStorage.getItem("ignouprep.guest.readSeconds") || "0") >= 120;
-  });
+  const [guestLimitSeconds, setGuestLimitSeconds] = useState<number>(120);
   const [guestSeconds, setGuestSeconds] = useState(() => {
     if (typeof window === "undefined") return 0;
     return Number(localStorage.getItem("ignouprep.guest.readSeconds") || "0");
   });
+  const [guestLocked, setGuestLocked] = useState(false);
   const [playOpen, setPlayOpen] = useState(false);
   const readerRef = useRef<KaraokeReadModeHandle | null>(null);
   const mouseStrokeRef = useRef({ x: 0, y: 0, count: 0, lastAt: 0, dragging: false });
@@ -112,21 +110,31 @@ export default function TopicPage() {
 
   // markViewed is intentionally keyed to identity changes, not every progress refresh.
   // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    backendApi.auth.getGuestLimit()
+      .then((res) => {
+        if (typeof res?.guestReadLimitSeconds === "number") {
+          setGuestLimitSeconds(res.guestReadLimitSeconds);
+        }
+      })
+      .catch(() => undefined);
+  }, []);
   useEffect(() => { if (topic && user) markViewed(topic.id); }, [topic?.id, user?.id]);
   useEffect(() => {
     if (user || !topic) {
       setGuestLocked(false);
       return;
     }
-    if (guestSeconds >= 120) {
+    if (guestLimitSeconds <= 0 || guestSeconds >= guestLimitSeconds) {
       setGuestLocked(true);
       return;
     }
+    setGuestLocked(false);
     const timer = window.setInterval(() => {
       setGuestSeconds((prev) => {
         const next = prev + 1;
         try { localStorage.setItem("ignouprep.guest.readSeconds", String(next)); } catch { /* ignore */ }
-        if (next >= 120) {
+        if (next >= guestLimitSeconds) {
           setGuestLocked(true);
           window.clearInterval(timer);
         }
@@ -134,7 +142,7 @@ export default function TopicPage() {
       });
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [user, topic?.id, guestSeconds >= 120]);
+  }, [user, topic?.id, guestLimitSeconds, guestSeconds >= guestLimitSeconds]);
 
   const translations = useMemo(() => normalizeTranslations(topic?.translations), [topic?.translations]);
   const activeTranslation = useMemo(
@@ -469,14 +477,21 @@ export default function TopicPage() {
           <span className="text-muted-foreground">Full permanent access unlocks once approved by admin.</span>
         </div>
       )}
-      {!user && !guestLocked && (
-        <div className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-border/70 bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground">
-          <span>Free preview · {Math.max(0, 120 - guestSeconds)}s remaining before sign-in prompt</span>
-          <button type="button" onClick={() => setGuestLocked(true)} className="font-medium text-primary hover:underline">
-            Sign in / 7-day trial
-          </button>
-        </div>
-      )}
+      {!user && !guestLocked && guestLimitSeconds > 0 && (() => {
+        const rem = Math.max(0, guestLimitSeconds - guestSeconds);
+        const hrs = Math.floor(rem / 3600);
+        const mins = Math.floor((rem % 3600) / 60);
+        const secs = rem % 60;
+        const label = hrs > 0 ? `${hrs}h ${mins}m` : mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
+        return (
+          <div className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-border/70 bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground">
+            <span>Free preview · {label} remaining before sign-in prompt</span>
+            <button type="button" onClick={() => setGuestLocked(true)} className="font-medium text-primary hover:underline">
+              Sign in / 7-day trial
+            </button>
+          </div>
+        );
+      })()}
       <header className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-3">
         <div className="flex items-center gap-2 min-w-0">
           <Button asChild variant="ghost" size="sm" className="max-w-[220px] justify-start px-2 text-muted-foreground hover:text-foreground">

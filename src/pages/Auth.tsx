@@ -85,34 +85,32 @@ export default function Auth() {
             <p className="text-xs text-muted-foreground">Track progress & unlock your 7-day free trial</p>
           </div>
         </div>
-        <div className="mb-4 rounded-xl border border-primary/25 bg-primary/5 px-3 py-2 text-xs text-primary flex items-center gap-2">
-          <Clock className="h-4 w-4 shrink-0" />
-          <span>New accounts include a <strong>7-day free trial</strong> while pending admin approval.</span>
+        <div className="mb-3 rounded-lg border border-primary/20 bg-primary/5 px-2.5 py-1.5 text-[11px] text-primary flex items-center gap-2">
+          <Clock className="h-3.5 w-3.5 shrink-0" />
+          <span>Includes a <strong>7-day free trial</strong> while pending admin approval.</span>
         </div>
-        <OAuthButtons redirectTo={searchParams.get("redirect") || "/"} />
-        <div className="relative my-4">
-          <div className="absolute inset-0 flex items-center"><span className="w-full border-t border-border" /></div>
-          <div className="relative flex justify-center text-[10px] uppercase"><span className="bg-background px-2 text-muted-foreground">or with email</span></div>
-        </div>
-        <form onSubmit={submit} className="space-y-4">
+        <form onSubmit={submit} className="space-y-3">
           {mode === "signup" && (
             <div>
-              <Label htmlFor="name">Display name</Label>
-              <Input id="name" value={name} onChange={e => setName(e.target.value)} placeholder="Ada Lovelace" />
+              <Label htmlFor="name" className="text-xs">Display name</Label>
+              <Input id="name" className="h-9" value={name} onChange={e => setName(e.target.value)} placeholder="Your name" />
             </div>
           )}
           <div>
-            <Label htmlFor="email">Email</Label>
-            <Input id="email" type="email" required value={email} onChange={e => setEmail(e.target.value)} />
+            <Label htmlFor="email" className="text-xs">Email</Label>
+            <Input id="email" className="h-9" type="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" />
           </div>
           <div>
-            <Label htmlFor="pw">Password</Label>
-            <Input id="pw" type="password" required minLength={8} value={password} onChange={e => setPassword(e.target.value)} />
+            <Label htmlFor="pw" className="text-xs">Password</Label>
+            <Input id="pw" className="h-9" type="password" required minLength={8} value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 8 characters" />
           </div>
-          <Button type="submit" variant="hero" size="lg" className="w-full" disabled={busy}>
+          <Button type="submit" variant="hero" className="w-full h-9" disabled={busy}>
             {busy ? "Please wait..." : (mode === "signin" ? "Sign in" : "Create account")}
           </Button>
         </form>
+        <div className="mt-4">
+          <OAuthButtons redirectTo={searchParams.get("redirect") || "/"} />
+        </div>
         <button onClick={() => setMode(mode === "signin" ? "signup" : "signin")}
           className="mt-4 text-sm text-muted-foreground hover:text-primary w-full text-center">
           {mode === "signin" ? "Need an account? Sign up" : "Have an account? Sign in"}
