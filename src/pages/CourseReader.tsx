@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { ArrowLeft, BookOpen, FileText, Gauge, ListTree, Maximize2, Minimize2, MonitorOff, MonitorPlay, Orbit, Pause, Play, Settings2, Share2, SkipBack, SkipForward, Sparkles, Square } from "lucide-react";
+import { ArrowLeft, BookOpen, FastForward, FileText, Gauge, ListTree, Maximize2, Minimize2, MonitorOff, MonitorPlay, Orbit, Pause, Play, Rewind, RotateCcw, Settings2, Share2, SkipBack, SkipForward, Sparkles, Square } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -73,19 +73,20 @@ function useSlideEntries(courseId?: string) {
 function elaborateCardFromTopic(
   card: { key: string; label: string; info: string; depth: number },
   topic?: TopicWithMindmap,
-): string {
+): { text: string; matchedKeys: Set<number> } {
   const base = card.info ? `${card.label}: ${card.info}` : card.label;
   const blocks = Array.isArray(topic?.content) ? (topic!.content as any[]) : [];
-  if (!blocks.length) return base;
+  const matchedKeys = new Set<number>();
+  if (!blocks.length) return { text: base, matchedKeys };
 
   if (card.depth === 0) {
     const summary = String(topic?.summary || "").trim();
     const firstText = blocks.find((b) => b?.type === "text" && typeof b.value === "string")?.value || "";
-    const firstSentence = String(firstText).split(/(?<=[.!?])\s+/)[0]?.trim() || "";
-    const combined = [card.label, summary || card.info, firstSentence && firstSentence !== summary ? firstSentence : ""]
+    const firstSentences = String(firstText).split(/(?<=[.!?])\s+/).slice(0, 2).join(" ").trim();
+    const combined = [card.label, summary || card.info, firstSentences && firstSentences !== summary ? firstSentences : ""]
       .filter(Boolean)
       .join(". ");
-    return combined.slice(0, 360);
+    return { text: combined, matchedKeys };
   }
 
   const stopWords = new Set(["the", "and", "for", "with", "that", "this", "from", "into", "are", "was", "were", "have", "has"]);
@@ -95,36 +96,61 @@ function elaborateCardFromTopic(
     .split(/\s+/)
     .filter((w) => w.length >= 3 && !stopWords.has(w));
 
-  const candidates: Array<{ text: string; score: number }> = [];
-  for (const block of blocks) {
-    if (!block || typeof block !== "object") continue;
+  const candidates: Array<{ blockIdx: number; text: string; score: number; isHighlight: boolean }> = [];
+  blocks.forEach((block, blockIdx) => {
+    if (!block || typeof block !== "object") return;
     let raw = "";
-    if (block.type === "text" || block.type === "highlight") raw = String(block.value || "");
+    if (block.type === "text" || block.type === "highlight") raw = String(block.value || "").trim();
     else if (block.type === "list") raw = [block.title, ...(Array.isArray(block.items) ? block.items : [])].filter(Boolean).join(". ");
     else if (block.type === "timeline" && Array.isArray(block.items)) {
       raw = block.items.map((it: any) => [it?.label, it?.desc].filter(Boolean).join(": ")).join(". ");
     }
+    if (!raw) return;
+
+    if (block.type === "highlight") {
+      const lower = raw.toLowerCase();
+      let score = 0.5;
+      for (const kw of keywords) {
+        if (lower.includes(kw)) score += 1.5;
+      }
+      if (score >= 1.5) candidates.push({ blockIdx, text: raw, score, isHighlight: true });
+      return;
+    }
+
     const sentences = raw.split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter((s) => s.length > 20);
     for (const sentence of sentences) {
       const lower = sentence.toLowerCase();
-      let score = block.type === "highlight" ? 0.5 : 0;
+      let score = 0;
       for (const kw of keywords) {
         if (lower.includes(kw)) score += 1;
       }
-      if (score >= 1) candidates.push({ text: sentence, score });
+      if (score >= 1) candidates.push({ blockIdx, text: sentence, score, isHighlight: false });
     }
-  }
+  });
 
-  if (!candidates.length) return base;
+  if (!candidates.length) return { text: base, matchedKeys };
   candidates.sort((a, b) => b.score - a.score);
   const picked: string[] = [];
   for (const c of candidates) {
-    if (picked.some((p) => p === c.text)) continue;
+    if (picked.includes(c.text)) continue;
     picked.push(c.text);
-    if (picked.length >= 2 || picked.join(" ").length >= 280) break;
+    matchedKeys.add(c.blockIdx);
+    // Keep full highlight blocks intact; cap non-highlight elaboration to 3 complete sentences.
+    if (!c.isHighlight && picked.length >= 3) break;
   }
-  const elaboration = picked.join(" ").slice(0, 340);
-  return `${card.label}: ${elaboration}`;
+  return { text: `${card.label}: ${picked.join(" ")}`, matchedKeys };
+}
+
+function collectRemainingKeyPoints(topic: TopicWithMindmap | undefined, coveredBlockIndices: Set<number>): string[] {
+  const blocks = Array.isArray(topic?.content) ? (topic!.content as any[]) : [];
+  const remaining: string[] = [];
+  blocks.forEach((block, idx) => {
+    if (!block || typeof block !== "object" || coveredBlockIndices.has(idx)) return;
+    if (block.type === "highlight" && typeof block.value === "string" && block.value.trim()) {
+      remaining.push(block.value.trim());
+    }
+  });
+  return remaining;
 }
 
 export default function CourseReader() {
@@ -163,6 +189,19 @@ export default function CourseReader() {
   const stepTimerRef = useRef<number | null>(null);
   const wordTimerRef = useRef<number | null>(null);
   const charTimerRef = useRef<number | null>(null);
+  const currentSpokenRef = useRef<{
+    fullText: string;
+    wordIdx: number;
+    onDone?: () => void;
+    onWordChar?: (charIndex: number) => void;
+  }>({ fullText: "", wordIdx: 0 });
+  const resumeBookmarkRef = useRef<{
+    slideId: string;
+    modeKey: string;
+    entryIdx: number;
+    sentenceIdx: number;
+    wordIdx: number;
+  } | null>(null);
   const { entries, updateEntry } = useSlideEntries(course?.id);
 
   const revealControls = useCallback(() => {
@@ -250,6 +289,7 @@ export default function CourseReader() {
     readTokenRef.current += 1;
     if (supported) window.speechSynthesis.cancel();
     utterRef.current = null;
+    resumeBookmarkRef.current = null;
     setSpeechState("idle");
     setActiveMindmapKey(null);
     setActiveProMindmap(null);
@@ -374,6 +414,8 @@ export default function CourseReader() {
     token: number,
     onDone: () => void,
     onWordChar?: (charIndex: number) => void,
+    wordOffset = 0,
+    fullLineText?: string,
   ) => {
     if (!supported || !text.trim()) {
       onDone();
@@ -388,19 +430,32 @@ export default function CourseReader() {
       charTimerRef.current = null;
     }
 
+    const displayFull = fullLineText ?? text;
+    const allWords = displayFull.trim().split(/\s+/).filter(Boolean);
     const words = text.trim().split(/\s+/).filter(Boolean);
+    const baseCharOffset = wordOffset > 0
+      ? allWords.slice(0, wordOffset).join(" ").length + 1
+      : 0;
+
+    currentSpokenRef.current = {
+      fullText: displayFull,
+      wordIdx: wordOffset,
+      onDone,
+      onWordChar,
+    };
+
     let boundarySeen = false;
-    let targetChars = Math.min(text.length, 4);
-    let currentChars = 1;
-    setTypedWordCount(1);
-    setTypedCharCount(1);
+    let targetChars = Math.min(displayFull.length, baseCharOffset + 4);
+    let currentChars = Math.max(1, baseCharOffset + 1);
+    setTypedWordCount(Math.max(1, wordOffset + 1));
+    setTypedCharCount(currentChars);
 
     // Smooth character-by-character typing synced to speech speed & word boundaries.
     const charStepMs = Math.max(22, Math.round(52 / Math.max(speed, 0.5)));
     charTimerRef.current = window.setInterval(() => {
       if (readTokenRef.current !== token) return;
       if (!boundarySeen) {
-        currentChars = Math.min(text.length, currentChars + 1);
+        currentChars = Math.min(displayFull.length, currentChars + 1);
       } else if (currentChars < targetChars) {
         currentChars = Math.min(targetChars, currentChars + 1);
       }
@@ -413,7 +468,9 @@ export default function CourseReader() {
     wordTimerRef.current = window.setInterval(() => {
       if (readTokenRef.current !== token || boundarySeen) return;
       fallbackCount = Math.min(words.length, fallbackCount + 1);
-      setTypedWordCount(fallbackCount);
+      const totalWordPos = Math.min(allWords.length, wordOffset + fallbackCount);
+      currentSpokenRef.current.wordIdx = Math.max(0, totalWordPos - 1);
+      setTypedWordCount(totalWordPos);
       if (fallbackCount >= words.length && wordTimerRef.current) {
         window.clearInterval(wordTimerRef.current);
         wordTimerRef.current = null;
@@ -431,13 +488,15 @@ export default function CourseReader() {
     utter.onboundary = (event) => {
       if (readTokenRef.current !== token || (event.name && event.name !== "word")) return;
       boundarySeen = true;
-      const charIndex = event.charIndex || 0;
-      const nextSpace = text.indexOf(" ", charIndex);
-      targetChars = nextSpace >= 0 ? nextSpace + 1 : text.length;
+      const charIndex = (event.charIndex || 0) + baseCharOffset;
+      const nextSpace = displayFull.indexOf(" ", charIndex);
+      targetChars = nextSpace >= 0 ? nextSpace + 1 : displayFull.length;
       if (currentChars < charIndex) currentChars = charIndex;
-      const spokenPrefix = text.slice(0, charIndex).trim();
+      const spokenPrefix = displayFull.slice(0, charIndex).trim();
       const wordCount = spokenPrefix ? spokenPrefix.split(/\s+/).length + 1 : 1;
-      setTypedWordCount(Math.min(words.length, Math.max(1, wordCount)));
+      const clampedWord = Math.min(allWords.length, Math.max(1, wordCount));
+      currentSpokenRef.current.wordIdx = Math.max(0, clampedWord - 1);
+      setTypedWordCount(clampedWord);
       onWordChar?.(charIndex);
     };
 
@@ -451,8 +510,8 @@ export default function CourseReader() {
         window.clearInterval(charTimerRef.current);
         charTimerRef.current = null;
       }
-      setTypedWordCount(words.length);
-      setTypedCharCount(text.length);
+      setTypedWordCount(allWords.length);
+      setTypedCharCount(displayFull.length);
       onDone();
     };
 
@@ -473,7 +532,45 @@ export default function CourseReader() {
     window.speechSynthesis.speak(utter);
   }, [selectedVoice, speed, supported]);
 
-  const startReading = useCallback((text: string, onDone?: () => void) => {
+  const skipWords = useCallback((delta: number) => {
+    const active = currentSpokenRef.current;
+    if (!supported || !active.fullText.trim()) return;
+    const allWords = active.fullText.trim().split(/\s+/).filter(Boolean);
+    if (!allWords.length) return;
+
+    const nextIdx = active.wordIdx + delta;
+    if (courseSettings.lessonSoundsEnabled) {
+      playLessonSound("tap", true);
+    }
+
+    const token = readTokenRef.current;
+    window.speechSynthesis.cancel();
+
+    if (delta > 0 && nextIdx >= allWords.length) {
+      setTypedWordCount(allWords.length);
+      setTypedCharCount(active.fullText.length);
+      active.onDone?.();
+      return;
+    }
+
+    const clampedIdx = Math.max(0, Math.min(allWords.length - 1, nextIdx));
+    const remainingText = allWords.slice(clampedIdx).join(" ");
+    setSpeechState("playing");
+    speakUtteranceWithWordTracking(
+      remainingText,
+      token,
+      active.onDone || (() => setSpeechState("idle")),
+      active.onWordChar,
+      clampedIdx,
+      active.fullText,
+    );
+  }, [courseSettings.lessonSoundsEnabled, speakUtteranceWithWordTracking, supported]);
+
+  const startReading = useCallback((
+    text: string,
+    onDone?: () => void,
+    resumeFrom?: { slideId: string; modeKey: string; entryIdx: number; sentenceIdx: number; wordIdx: number } | null,
+  ) => {
     if (!supported) return;
     clearTimers();
     const token = readTokenRef.current + 1;
@@ -481,11 +578,17 @@ export default function CourseReader() {
     window.speechSynthesis.cancel();
     setSpeechState("playing");
 
+    const modeKey = proMode ? "pro" : highlightsMode ? "highlights" : "standard";
+    const validResume = resumeFrom && resumeFrom.slideId === current?.id && resumeFrom.modeKey === modeKey
+      ? resumeFrom
+      : null;
+
     // 1. Read Like a Pro mode: read the entire lesson's headings, lines, key points, tables & graphs.
     if (proMode && slideLines.length > 0) {
-      const readLineAt = (idx: number) => {
+      const readLineAt = (idx: number, startWordIdx = 0) => {
         if (readTokenRef.current !== token) return;
         if (idx >= slideLines.length) {
+          resumeBookmarkRef.current = null;
           setSpeechState("idle");
           setActiveItem(-1);
           setActiveRichBlock(null);
@@ -494,6 +597,13 @@ export default function CourseReader() {
           return;
         }
         const item = slideLines[idx];
+        resumeBookmarkRef.current = {
+          slideId: current?.id || "",
+          modeKey,
+          entryIdx: idx,
+          sentenceIdx: 0,
+          wordIdx: startWordIdx,
+        };
         setActiveLineText(item.text);
         setActiveRichBlock(item.richBlock || null);
         setActiveForceKeyPoint(Boolean(item.forceKeyPoint));
@@ -502,16 +612,26 @@ export default function CourseReader() {
         setActiveLineKey(`${current?.id || "slide"}-line-${idx}`);
         setActiveItem(idx);
         const startDelay = item.mindmapCardKey ? 320 : 0;
+        const words = item.text.trim().split(/\s+/).filter(Boolean);
+        const clampedStart = Math.max(0, Math.min(words.length - 1, startWordIdx));
+        const textToSpeak = clampedStart > 0 ? words.slice(clampedStart).join(" ") : item.text;
         stepTimerRef.current = window.setTimeout(() => {
           if (readTokenRef.current !== token) return;
-          speakUtteranceWithWordTracking(item.text, token, () => {
-            if (readTokenRef.current !== token) return;
-            if (item.mindmapCardKey) setActiveMindmapKey(null);
-            stepTimerRef.current = window.setTimeout(() => readLineAt(idx + 1), item.mindmapCardKey ? 500 : 260);
-          });
+          speakUtteranceWithWordTracking(
+            textToSpeak,
+            token,
+            () => {
+              if (readTokenRef.current !== token) return;
+              if (item.mindmapCardKey) setActiveMindmapKey(null);
+              stepTimerRef.current = window.setTimeout(() => readLineAt(idx + 1, 0), item.mindmapCardKey ? 500 : 260);
+            },
+            undefined,
+            clampedStart,
+            item.text,
+          );
         }, startDelay);
       };
-      readLineAt(0);
+      readLineAt(validResume?.entryIdx ?? 0, validResume?.wordIdx ?? 0);
       return;
     }
 
@@ -520,9 +640,70 @@ export default function CourseReader() {
     if (activeMap) {
       const cards = flattenMindmapCards(activeMap as Parameters<typeof flattenMindmapCards>[0]);
       if (cards.length > 0) {
-        const readCardAt = (idx: number) => {
+        const coveredBlocks = new Set<number>();
+        const highlightEntries = cards.map((card, idx) => {
+          if (!highlightsMode) {
+            return { key: card.key, text: card.info ? `${card.label}: ${card.info}` : card.label, idx };
+          }
+          const res = elaborateCardFromTopic(card, currentTopic);
+          res.matchedKeys.forEach((k) => coveredBlocks.add(k));
+          return { key: card.key, text: res.text, idx };
+        });
+
+        if (highlightsMode) {
+          const extraKeyPoints = collectRemainingKeyPoints(currentTopic, coveredBlocks);
+          extraKeyPoints.forEach((kp, kIdx) => {
+            highlightEntries.push({
+              key: cards[0].key,
+              text: `Key Point: ${kp}`,
+              idx: cards.length + kIdx,
+            });
+          });
+        }
+
+        const speakSentencesSequentially = (
+          sentences: string[],
+          sIdx: number,
+          entryIdx: number,
+          cardKey: string,
+          startWordIdx: number,
+          onAllSentencesDone: () => void,
+        ) => {
           if (readTokenRef.current !== token) return;
-          if (idx >= cards.length) {
+          if (sIdx >= sentences.length) {
+            onAllSentencesDone();
+            return;
+          }
+          const fullSentence = sentences[sIdx];
+          const sWords = fullSentence.trim().split(/\s+/).filter(Boolean);
+          const clampedWord = Math.max(0, Math.min(sWords.length - 1, startWordIdx));
+          const textToSpeak = clampedWord > 0 ? sWords.slice(clampedWord).join(" ") : fullSentence;
+          resumeBookmarkRef.current = {
+            slideId: current?.id || "",
+            modeKey,
+            entryIdx,
+            sentenceIdx: sIdx,
+            wordIdx: clampedWord,
+          };
+          setActiveLineText(fullSentence);
+          setActiveLineKey(`${current.id}-${cardKey}-s-${sIdx}`);
+          speakUtteranceWithWordTracking(
+            textToSpeak,
+            token,
+            () => {
+              if (readTokenRef.current !== token) return;
+              speakSentencesSequentially(sentences, sIdx + 1, entryIdx, cardKey, 0, onAllSentencesDone);
+            },
+            undefined,
+            clampedWord,
+            fullSentence,
+          );
+        };
+
+        const readEntryAt = (idx: number, startSentenceIdx = 0, startWordIdx = 0) => {
+          if (readTokenRef.current !== token) return;
+          if (idx >= highlightEntries.length) {
+            resumeBookmarkRef.current = null;
             setActiveMindmapKey(null);
             setSpeechState("idle");
             stepTimerRef.current = window.setTimeout(() => {
@@ -530,27 +711,27 @@ export default function CourseReader() {
             }, 500);
             return;
           }
-          const card = cards[idx];
-          const cardText = highlightsMode
-            ? elaborateCardFromTopic(card, currentTopic)
-            : (card.info ? `${card.label}: ${card.info}` : card.label);
-          const spokenText = idx === 0 && customEntry.trim() ? `${customEntry.trim()}. ${cardText}` : cardText;
-          setActiveMindmapKey(card.key);
-          setActiveLineText(cardText);
-          setActiveLineKey(`${current.id}-card-${idx}`);
+          const entry = highlightEntries[idx];
+          const spokenFull = idx === 0 && customEntry.trim() ? `${customEntry.trim()}. ${entry.text}` : entry.text;
+          const sentences = spokenFull.split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter(Boolean);
+          const safeSentences = sentences.length ? sentences : [spokenFull];
+          const sIdx = Math.min(startSentenceIdx, safeSentences.length - 1);
+          setActiveMindmapKey(entry.key);
+          setActiveLineText(safeSentences[sIdx]);
+          setActiveLineKey(`${current.id}-card-${idx}-s-${sIdx}`);
 
           // Brief pause so the zoom-in animation settles before speaking.
           stepTimerRef.current = window.setTimeout(() => {
             if (readTokenRef.current !== token) return;
-            speakUtteranceWithWordTracking(spokenText, token, () => {
+            speakSentencesSequentially(safeSentences, sIdx, idx, `card-${idx}`, startWordIdx, () => {
               if (readTokenRef.current !== token) return;
               // Auto zoom out, then move to next card.
               setActiveMindmapKey(null);
-              stepTimerRef.current = window.setTimeout(() => readCardAt(idx + 1), 550);
+              stepTimerRef.current = window.setTimeout(() => readEntryAt(idx + 1, 0, 0), 550);
             });
           }, 320);
         };
-        readCardAt(0);
+        readEntryAt(validResume?.entryIdx ?? 0, validResume?.sentenceIdx ?? 0, validResume?.wordIdx ?? 0);
         return;
       }
     }
@@ -560,12 +741,23 @@ export default function CourseReader() {
       setSpeechState("idle");
       return;
     }
+    const stdWords = text.trim().split(/\s+/).filter(Boolean);
+    const stdStartWord = validResume ? Math.max(0, Math.min(stdWords.length - 1, validResume.wordIdx)) : 0;
+    const stdTextToSpeak = stdStartWord > 0 ? stdWords.slice(stdStartWord).join(" ") : text;
+    resumeBookmarkRef.current = {
+      slideId: current?.id || "",
+      modeKey,
+      entryIdx: 0,
+      sentenceIdx: 0,
+      wordIdx: stdStartWord,
+    };
     const narratedItems = current?.steps || current?.bullets || [];
     const itemOffsets = narratedItems.map((item) => text.toLowerCase().indexOf(item.toLowerCase()));
     speakUtteranceWithWordTracking(
-      text,
+      stdTextToSpeak,
       token,
       () => {
+        resumeBookmarkRef.current = null;
         setSpeechState("idle");
         setActiveItem(-1);
         onDone?.();
@@ -577,6 +769,8 @@ export default function CourseReader() {
         });
         setActiveItem(nextItem);
       },
+      stdStartWord,
+      text,
     );
   }, [clearTimers, current, currentTopic, customEntry, highlightsMode, proMode, slideLines, speakUtteranceWithWordTracking, supported]);
 
@@ -639,26 +833,42 @@ export default function CourseReader() {
 
   const playCurrent = useCallback(() => {
     if (!current || !supported) return;
-    if (speechState === "paused") {
-      window.speechSynthesis.resume();
-      setSpeechState("playing");
-      return;
-    }
-    startReading(readText, () => {
-      if (autoSlide && slideIndex < slides.length - 1) goToSlide(slideIndex + 1, true);
-    });
+    const resumeFrom = speechState === "paused" ? resumeBookmarkRef.current : null;
+    startReading(
+      readText,
+      () => {
+        if (autoSlide && slideIndex < slides.length - 1) goToSlide(slideIndex + 1, true);
+      },
+      resumeFrom,
+    );
   }, [autoSlide, current, goToSlide, readText, slideIndex, slides.length, speechState, startReading, supported]);
+
+  const restartReading = useCallback(() => {
+    if (!current || !supported) return;
+    resumeBookmarkRef.current = null;
+    startReading(
+      readText,
+      () => {
+        if (autoSlide && slideIndex < slides.length - 1) goToSlide(slideIndex + 1, true);
+      },
+      null,
+    );
+  }, [autoSlide, current, goToSlide, readText, slideIndex, slides.length, startReading, supported]);
 
   const pauseReading = useCallback(() => {
     if (!supported) return;
     if (speechState === "playing") {
-      window.speechSynthesis.pause();
+      if (resumeBookmarkRef.current) {
+        resumeBookmarkRef.current.wordIdx = currentSpokenRef.current.wordIdx;
+      }
+      clearTimers();
+      readTokenRef.current += 1;
+      window.speechSynthesis.cancel();
       setSpeechState("paused");
     } else if (speechState === "paused") {
-      window.speechSynthesis.resume();
-      setSpeechState("playing");
+      playCurrent();
     }
-  }, [speechState, supported]);
+  }, [clearTimers, playCurrent, speechState, supported]);
 
   const toggleFullscreen = useCallback(async () => {
     if (!rootRef.current) return;
@@ -926,11 +1136,36 @@ export default function CourseReader() {
               <Button variant="ghost" size="icon" className="text-white/70 hover:bg-white/10 hover:text-white" onClick={() => goToSlide(slideIndex - 1, true)} disabled={slideIndex <= 0} title="Previous slide" aria-label="Previous slide">
                 <SkipBack className="h-5 w-5" />
               </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-9 gap-1 rounded-full px-2 text-xs text-white/75 hover:bg-white/10 hover:text-white"
+                onClick={() => skipWords(-5)}
+                disabled={speechState === "idle"}
+                title="Rewind 5 words"
+                aria-label="Rewind 5 words"
+              >
+                <Rewind className="h-4 w-4" />
+                <span className="font-mono text-[10px]">5</span>
+              </Button>
               {speechState === "playing" ? (
                 <Button size="icon" onClick={pauseReading} className="h-12 w-12 rounded-full bg-cyan-300 text-slate-950 shadow-[0_0_28px_rgba(34,211,238,0.38)] hover:bg-cyan-200" title="Pause reading" aria-label="Pause reading"><Pause className="h-5 w-5" /></Button>
               ) : (
                 <Button size="icon" onClick={playCurrent} className="h-12 w-12 rounded-full bg-cyan-300 text-slate-950 shadow-[0_0_28px_rgba(34,211,238,0.38)] hover:bg-cyan-200" title={speechState === "paused" ? "Resume reading" : "Read slide"} aria-label={speechState === "paused" ? "Resume reading" : "Read slide"}><Play className="ml-0.5 h-5 w-5" /></Button>
               )}
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-9 gap-1 rounded-full px-2 text-xs text-white/75 hover:bg-white/10 hover:text-white"
+                onClick={() => skipWords(5)}
+                disabled={speechState === "idle"}
+                title="Fast forward 5 words"
+                aria-label="Fast forward 5 words"
+              >
+                <span className="font-mono text-[10px]">5</span>
+                <FastForward className="h-4 w-4" />
+              </Button>
+              <Button variant="ghost" size="icon" className="text-white/50 hover:bg-white/10 hover:text-white" onClick={restartReading} title="Restart from beginning" aria-label="Restart from beginning"><RotateCcw className="h-4 w-4" /></Button>
               <Button variant="ghost" size="icon" className="text-white/50 hover:bg-white/10 hover:text-white" onClick={stopReading} title="Stop reading" aria-label="Stop reading"><Square className="h-4 w-4" /></Button>
               <Button variant="ghost" size="icon" className="text-white/70 hover:bg-white/10 hover:text-white" onClick={() => goToSlide(slideIndex + 1, true)} disabled={slideIndex >= slides.length - 1} title="Next slide" aria-label="Next slide">
                 <SkipForward className="h-5 w-5" />
