@@ -125,3 +125,7 @@
   5. Added Play Mode Background Music upload/management in `AdminDashboard.tsx` and `BackgroundMusicControl.tsx` in `CourseReader.tsx` and `PlayMode.tsx`, plus positional `Insert image here` in `BlockEditor.tsx`.
   6. Verified local backend and frontend builds and pushed to `origin/production`.
 - **Whoosh & Custom Sound Update**: Added `"whoosh"` sound (with optional custom URL override in `BackgroundMusicControl.tsx`), played on lesson transitions and lesson sharing in Play Mode, then deployed both backend and frontend to VPS.
+- **Read Like a Pro Character Typing & Auto-Play Enhancement**: Clicking `Read Like a Pro` now automatically starts talking, reads the lesson heading first, then types each line character-by-character (`H-i-, -I -a-m...`) in sync with speech without altering existing slide or mind map modes.
+- **Read Like a Pro Rich Transitions**: Enlarged/bolded heading entrance, styled key-point phrases in deep blue/emerald/rose themes, and rendered complete tables, graphs, diagrams, and images on stage in `ProReaderView.tsx`.
+- **Read Like a Pro Full Lesson Context**: Updated `CourseReader.tsx` so `Read Like a Pro` always reads the entire lesson's `topic.content` blocks (title, summary, text, highlight/key points, lists, timelines, tables, charts, flowcharts, math, code, images) rather than only mind map cards.
+- **Read Like a Pro + Mind Map Combined**: Appended mind map card auto-zoom items after full lesson content in `CourseReader.tsx` so `Read Like a Pro` reads both the entire lesson and the mind map cards.

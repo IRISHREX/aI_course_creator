@@ -95,11 +95,16 @@ export default function CourseReader() {
   const [activeMindmapKey, setActiveMindmapKey] = useState<string | null>(null);
   const [activeLineText, setActiveLineText] = useState("");
   const [activeLineKey, setActiveLineKey] = useState<string | number>(0);
+  const [activeRichBlock, setActiveRichBlock] = useState<any>(null);
+  const [activeForceKeyPoint, setActiveForceKeyPoint] = useState(false);
+  const [activeProMindmap, setActiveProMindmap] = useState<any>(null);
   const [typedWordCount, setTypedWordCount] = useState(0);
+  const [typedCharCount, setTypedCharCount] = useState(0);
   const [controlsVisible, setControlsVisible] = useState(true);
   const hideTimerRef = useRef<number | null>(null);
   const stepTimerRef = useRef<number | null>(null);
   const wordTimerRef = useRef<number | null>(null);
+  const charTimerRef = useRef<number | null>(null);
   const { entries, updateEntry } = useSlideEntries(course?.id);
 
   const revealControls = useCallback(() => {
@@ -136,7 +141,9 @@ export default function CourseReader() {
     [topics],
   );
 
+  const topicById = useMemo(() => new Map(topics.map((t) => [t.id, t])), [topics]);
   const current = slides[Math.min(slideIndex, Math.max(slides.length - 1, 0))];
+  const currentTopic = current?.topicId ? topicById.get(current.topicId) : undefined;
   const progress = slides.length ? ((slideIndex + 1) / slides.length) * 100 : 0;
   const customEntry = current ? entries[current.id] || "" : "";
   const readText = current ? [customEntry, current.narration].filter(Boolean).join(". ") : "";
@@ -174,6 +181,10 @@ export default function CourseReader() {
       window.clearInterval(wordTimerRef.current);
       wordTimerRef.current = null;
     }
+    if (charTimerRef.current) {
+      window.clearInterval(charTimerRef.current);
+      charTimerRef.current = null;
+    }
   }, []);
 
   const stopReading = useCallback(() => {
@@ -183,7 +194,9 @@ export default function CourseReader() {
     utterRef.current = null;
     setSpeechState("idle");
     setActiveMindmapKey(null);
+    setActiveProMindmap(null);
     setTypedWordCount(0);
+    setTypedCharCount(0);
   }, [clearTimers, supported]);
 
   useEffect(() => {
@@ -192,45 +205,111 @@ export default function CourseReader() {
     stopReading();
   }, [course?.id, stopReading]);
 
-  const slideLines = useMemo(() => {
+  type ProItem = { text: string; richBlock?: any; forceKeyPoint?: boolean; mindmap?: any; mindmapCardKey?: string };
+
+  const slideLines = useMemo<ProItem[]>(() => {
     if (!current) return [];
-    const items = (current.steps?.length ? current.steps : current.bullets?.length ? current.bullets : [])
-      .map((s) => String(s).trim())
-      .filter(Boolean);
-    const base = items.length
-      ? items
-      : String(current.narration || "")
-          .split(/(?<=[.!?])\s+/)
-          .map((s) => s.trim())
-          .filter(Boolean);
-    const list: string[] = [];
-    if (customEntry.trim()) list.push(customEntry.trim());
-    if (current.title && (!base.length || base[0].toLowerCase() !== current.title.trim().toLowerCase())) {
-      list.push(current.title.trim());
+    const items: ProItem[] = [];
+    if (customEntry.trim()) items.push({ text: customEntry.trim() });
+
+    const blocks = Array.isArray(currentTopic?.content) ? (currentTopic!.content as any[]) : [];
+    if (blocks.length > 0) {
+      if (currentTopic?.title) items.push({ text: currentTopic.title.trim() });
+      if (currentTopic?.summary?.trim()) items.push({ text: currentTopic.summary.trim() });
+
+      for (const block of blocks) {
+        if (!block || typeof block !== "object") continue;
+        if (block.type === "text" || block.type === "highlight") {
+          const raw = String(block.value || "").trim();
+          if (!raw) continue;
+          const sentences = raw.split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter(Boolean);
+          for (const s of sentences) {
+            items.push({ text: s, forceKeyPoint: block.type === "highlight" });
+          }
+        } else if (block.type === "list") {
+          if (block.title) items.push({ text: String(block.title).trim() });
+          if (Array.isArray(block.items)) {
+            for (const it of block.items) {
+              const s = String(it || "").trim();
+              if (s) items.push({ text: s });
+            }
+          }
+        } else if (block.type === "timeline" && Array.isArray(block.items)) {
+          for (const it of block.items) {
+            const label = String(it?.label || "").trim();
+            const desc = String(it?.desc || "").trim();
+            const line = [label, desc].filter(Boolean).join(": ");
+            if (line) items.push({ text: line });
+          }
+        } else if (block.type === "table") {
+          const rowSummary = Array.isArray(block.rows)
+            ? block.rows.map((r: any[]) => (Array.isArray(r) ? r.filter(Boolean).join(" — ") : "")).filter(Boolean).join(". ")
+            : "";
+          const text = [block.title || "Table", rowSummary].filter(Boolean).join(": ");
+          items.push({ text, richBlock: block });
+        } else if (block.type === "chart" || block.type === "flowchart" || block.type === "image" || block.type === "math" || block.type === "code") {
+          const caption = String(block.title || block.caption || blockToText(block) || `${block.type} visual`).trim();
+          items.push({ text: caption, richBlock: block });
+        }
+      }
+    } else {
+      const fallbackItems = (current.steps?.length ? current.steps : current.bullets?.length ? current.bullets : [])
+        .map((s) => String(s).trim())
+        .filter(Boolean);
+      const base = fallbackItems.length
+        ? fallbackItems
+        : String(current.narration || "")
+            .split(/(?<=[.!?])\s+/)
+            .map((s) => s.trim())
+            .filter(Boolean);
+      if (current.title && (!base.length || base[0].toLowerCase() !== current.title.trim().toLowerCase())) {
+        items.push({ text: current.title.trim() });
+      }
+      for (const b of base) items.push({ text: b });
     }
-    list.push(...base);
-    return list;
-  }, [current, customEntry]);
+
+    const mm = current.mindmap || (currentTopic as any)?.mindmap;
+    if (mm) {
+      const cards = flattenMindmapCards(mm as Parameters<typeof flattenMindmapCards>[0]);
+      for (const card of cards) {
+        items.push({
+          text: card.info ? `${card.label}: ${card.info}` : card.label,
+          mindmap: mm,
+          mindmapCardKey: card.key,
+        });
+      }
+    }
+    return items;
+  }, [current, currentTopic, customEntry]);
 
   useEffect(() => {
     if (!current) {
       setActiveLineText("");
+      setActiveRichBlock(null);
+      setActiveForceKeyPoint(false);
       return;
     }
-    if (current.mindmap) {
+    if (!proMode && current.mindmap) {
       const cards = flattenMindmapCards(current.mindmap as Parameters<typeof flattenMindmapCards>[0]);
       if (cards[0]) {
         setActiveLineText(cards[0].info ? `${cards[0].label}: ${cards[0].info}` : cards[0].label);
         setActiveLineKey(`${current.id}-card-0`);
       }
+      setActiveRichBlock(null);
+      setActiveForceKeyPoint(false);
     } else if (slideLines[0]) {
-      setActiveLineText(slideLines[0]);
+      setActiveLineText(slideLines[0].text);
+      setActiveRichBlock(slideLines[0].richBlock || null);
+      setActiveForceKeyPoint(Boolean(slideLines[0].forceKeyPoint));
       setActiveLineKey(`${current.id}-line-0`);
     } else {
       setActiveLineText("");
+      setActiveRichBlock(null);
+      setActiveForceKeyPoint(false);
     }
     setTypedWordCount(0);
-  }, [current, slideLines]);
+    setTypedCharCount(0);
+  }, [current, proMode, slideLines]);
 
   const speakUtteranceWithWordTracking = useCallback((
     text: string,
@@ -246,10 +325,29 @@ export default function CourseReader() {
       window.clearInterval(wordTimerRef.current);
       wordTimerRef.current = null;
     }
+    if (charTimerRef.current) {
+      window.clearInterval(charTimerRef.current);
+      charTimerRef.current = null;
+    }
 
     const words = text.trim().split(/\s+/).filter(Boolean);
     let boundarySeen = false;
+    let targetChars = Math.min(text.length, 4);
+    let currentChars = 1;
     setTypedWordCount(1);
+    setTypedCharCount(1);
+
+    // Smooth character-by-character typing synced to speech speed & word boundaries.
+    const charStepMs = Math.max(22, Math.round(52 / Math.max(speed, 0.5)));
+    charTimerRef.current = window.setInterval(() => {
+      if (readTokenRef.current !== token) return;
+      if (!boundarySeen) {
+        currentChars = Math.min(text.length, currentChars + 1);
+      } else if (currentChars < targetChars) {
+        currentChars = Math.min(targetChars, currentChars + 1);
+      }
+      setTypedCharCount(currentChars);
+    }, charStepMs);
 
     // Smooth fallback timer in case the browser voice does not emit word boundary events.
     const msPerWord = Math.max(150, Math.round(330 / Math.max(speed, 0.5)));
@@ -276,6 +374,9 @@ export default function CourseReader() {
       if (readTokenRef.current !== token || (event.name && event.name !== "word")) return;
       boundarySeen = true;
       const charIndex = event.charIndex || 0;
+      const nextSpace = text.indexOf(" ", charIndex);
+      targetChars = nextSpace >= 0 ? nextSpace + 1 : text.length;
+      if (currentChars < charIndex) currentChars = charIndex;
       const spokenPrefix = text.slice(0, charIndex).trim();
       const wordCount = spokenPrefix ? spokenPrefix.split(/\s+/).length + 1 : 1;
       setTypedWordCount(Math.min(words.length, Math.max(1, wordCount)));
@@ -288,7 +389,12 @@ export default function CourseReader() {
         window.clearInterval(wordTimerRef.current);
         wordTimerRef.current = null;
       }
+      if (charTimerRef.current) {
+        window.clearInterval(charTimerRef.current);
+        charTimerRef.current = null;
+      }
       setTypedWordCount(words.length);
+      setTypedCharCount(text.length);
       onDone();
     };
 
@@ -297,6 +403,10 @@ export default function CourseReader() {
       if (wordTimerRef.current) {
         window.clearInterval(wordTimerRef.current);
         wordTimerRef.current = null;
+      }
+      if (charTimerRef.current) {
+        window.clearInterval(charTimerRef.current);
+        charTimerRef.current = null;
       }
       setSpeechState("idle");
     };
@@ -313,7 +423,41 @@ export default function CourseReader() {
     window.speechSynthesis.cancel();
     setSpeechState("playing");
 
-    // 1. Mindmap slide: zoom into each card while reading, zoom out between cards.
+    // 1. Read Like a Pro mode: read the entire lesson's headings, lines, key points, tables & graphs.
+    if (proMode && slideLines.length > 0) {
+      const readLineAt = (idx: number) => {
+        if (readTokenRef.current !== token) return;
+        if (idx >= slideLines.length) {
+          setSpeechState("idle");
+          setActiveItem(-1);
+          setActiveRichBlock(null);
+          setActiveForceKeyPoint(false);
+          onDone?.();
+          return;
+        }
+        const item = slideLines[idx];
+        setActiveLineText(item.text);
+        setActiveRichBlock(item.richBlock || null);
+        setActiveForceKeyPoint(Boolean(item.forceKeyPoint));
+        setActiveProMindmap(item.mindmap || null);
+        setActiveMindmapKey(item.mindmapCardKey || null);
+        setActiveLineKey(`${current?.id || "slide"}-line-${idx}`);
+        setActiveItem(idx);
+        const startDelay = item.mindmapCardKey ? 320 : 0;
+        stepTimerRef.current = window.setTimeout(() => {
+          if (readTokenRef.current !== token) return;
+          speakUtteranceWithWordTracking(item.text, token, () => {
+            if (readTokenRef.current !== token) return;
+            if (item.mindmapCardKey) setActiveMindmapKey(null);
+            stepTimerRef.current = window.setTimeout(() => readLineAt(idx + 1), item.mindmapCardKey ? 500 : 260);
+          });
+        }, startDelay);
+      };
+      readLineAt(0);
+      return;
+    }
+
+    // 2. Standard Mindmap slide: zoom into each card while reading, zoom out between cards.
     if (current?.mindmap) {
       const cards = flattenMindmapCards(current.mindmap as Parameters<typeof flattenMindmapCards>[0]);
       if (cards.length > 0) {
@@ -348,29 +492,6 @@ export default function CourseReader() {
         readCardAt(0);
         return;
       }
-    }
-
-    // 2. Read Like a Pro mode on text/bullet slides: read one line at a time with heading flash + word typing.
-    if (proMode && slideLines.length > 0) {
-      const readLineAt = (idx: number) => {
-        if (readTokenRef.current !== token) return;
-        if (idx >= slideLines.length) {
-          setSpeechState("idle");
-          setActiveItem(-1);
-          onDone?.();
-          return;
-        }
-        const line = slideLines[idx];
-        setActiveLineText(line);
-        setActiveLineKey(`${current?.id || "slide"}-line-${idx}`);
-        setActiveItem(idx);
-        speakUtteranceWithWordTracking(line, token, () => {
-          if (readTokenRef.current !== token) return;
-          stepTimerRef.current = window.setTimeout(() => readLineAt(idx + 1), 260);
-        });
-      };
-      readLineAt(0);
-      return;
     }
 
     // 3. Standard slide narration
@@ -552,8 +673,9 @@ export default function CourseReader() {
             size="sm"
             onClick={() => {
               const next = !proMode;
+              stopReading();
               setProMode(next);
-              if (speechState === "playing") stopReading();
+              if (next) setPendingRead(true);
             }}
             className={`h-8 gap-1.5 rounded-full border px-3 text-xs font-medium transition ${
               proMode
@@ -639,15 +761,42 @@ export default function CourseReader() {
       <main className="absolute inset-0 z-10 flex items-center justify-center overflow-hidden p-2 sm:p-4 lg:p-6">
         {current ? (
           <div className="relative w-full max-w-[1440px]" style={{ maxWidth: "min(1440px, calc((100vh - 32px) * 1.7778))" }}>
-            {proMode && !current.mindmap ? (
-              <ProReaderView
-                eyebrow={current.eyebrow}
-                slideTitle={current.title}
-                lineText={activeLineText || current.title}
-                typedWordCount={typedWordCount}
-                isPlaying={speechState === "playing"}
-                lineKey={activeLineKey}
-              />
+            {proMode ? (
+              activeProMindmap ? (
+                <>
+                  <LessonPresentationSlide
+                    slide={{ ...current, layout: "visual", mindmap: activeProMindmap }}
+                    activeItem={activeItem}
+                    sequence={slideSequence}
+                    activeMindmapKey={activeMindmapKey}
+                  />
+                  {activeLineText && (
+                    <div className="pointer-events-none absolute inset-x-4 bottom-4 z-30">
+                      <ProReaderView
+                        slideTitle={currentTopic?.title || current.title}
+                        lineText={activeLineText}
+                        typedWordCount={typedWordCount}
+                        isPlaying={speechState === "playing"}
+                        lineKey={activeLineKey}
+                        compact
+                      />
+                    </div>
+                  )}
+                </>
+              ) : (
+                <ProReaderView
+                  slide={current}
+                  richBlock={activeRichBlock}
+                  forceKeyPoint={activeForceKeyPoint}
+                  eyebrow={current.eyebrow}
+                  slideTitle={currentTopic?.title || current.title}
+                  lineText={activeLineText || currentTopic?.title || current.title}
+                  typedWordCount={typedWordCount}
+                  typedCharCount={typedCharCount}
+                  isPlaying={speechState === "playing"}
+                  lineKey={activeLineKey}
+                />
+              )
             ) : (
               <>
                 <LessonPresentationSlide
