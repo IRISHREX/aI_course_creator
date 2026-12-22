@@ -50,3 +50,12 @@
   2. Renamed `Signal Academy` to `AI Course Creator` in `TopNav.tsx`, `Auth.tsx`, and `Certificate.tsx`.
   3. Updated `ThreeSphereHome.tsx`: fixed `S` letterform, centered `AI` and `SOHEL` around `(0, 0)`, scaled camera distance on narrow mobile viewports so particles never overflow, slowed rotation/morph speed, and added multi-color instanced particle colors.
   4. Verified TypeScript + Vite build locally and pushed to `origin/production`.
+
+## 6. Lesson Content & Reading Progress Indicators (`CourseDetail.tsx`)
+- **Title**: Show Lesson Content Amount & Reading Completion Progress on Course Cards
+- **Requester**: IRISHREX
+- **Steps**:
+  1. Pulled latest `production` branch.
+  2. Created `readingProgress.ts` and hooked `saveLessonReadingProgress` into `TopicPage.tsx` (ignoring empty lessons and clamping page bounds).
+  3. Updated `CourseDetail.tsx` lesson cards to distinguish empty lessons (`No content` dashed card) from populated ones (`N blocks · ~Xm`), display a mini reading progress bar (`X% read`), and only show `quiz best` when a quiz was attempted.
+  4. Verified TypeScript + Vite build locally and pushed to `origin/production`.

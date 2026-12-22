@@ -4,6 +4,8 @@ import { useTopics, useProgress } from "@/hooks/useTopics";
 import { useCourseBySlug } from "@/hooks/useCourses";
 import { useIsAdmin } from "@/hooks/useAdmin";
 import { Button } from "@/components/ui/button";
+import { blockToText, countWords } from "@/components/BlockRenderer";
+import { getLessonReadingProgress } from "@/lib/readingProgress";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -416,22 +418,88 @@ export default function CourseDetail() {
                   {items.map((t) => {
                     const p = progress[t.id];
                     const passed = p?.passed; const viewed = p?.viewed;
+                    const blocks = Array.isArray(t.content) ? t.content : [];
+                    const blockCount = blocks.length;
+                    const wordCount = blocks.reduce((sum, b) => sum + countWords(blockToText(b)), 0);
+                    const hasContent = blockCount > 0 && wordCount > 0;
+                    const readMins = hasContent ? Math.max(1, Math.ceil(wordCount / 180)) : 0;
+                    const savedRead = hasContent ? getLessonReadingProgress(t.id) : null;
+                    const readPct = !hasContent
+                      ? 0
+                      : savedRead
+                        ? savedRead.pct
+                        : passed || viewed
+                          ? 100
+                          : 0;
+                    const hasQuizScore = Boolean(p && (p.attempts > 0 || p.best_quiz_score > 0));
                     return (
                       <Link key={t.id} to={`/course/${course.slug}/topic/${t.slug}`} className="group">
                         <motion.div whileHover={{ y: -4, scale: 1.02 }}
-                          className={`relative glass rounded-2xl p-4 h-full transition-all ${
-                            passed ? "border-success/60 shadow-glow" : viewed ? "border-primary/50" : "hover:border-primary/40"}`}>
-                          <div className="flex items-start justify-between mb-2">
-                            <div className={`h-9 w-9 rounded-lg grid place-items-center font-mono text-xs ${passed ? "bg-success/20 text-success" : "bg-primary/10 text-primary"}`}>
-                              {u}.{t.order_index}
+                          className={`relative glass flex flex-col justify-between rounded-2xl p-4 h-full transition-all ${
+                            !hasContent
+                              ? "border-dashed border-border/70 opacity-75 hover:opacity-100"
+                              : passed
+                                ? "border-success/60 shadow-glow"
+                                : viewed || readPct > 0
+                                  ? "border-primary/50"
+                                  : "hover:border-primary/40"
+                          }`}>
+                          <div>
+                            <div className="flex items-start justify-between mb-2">
+                              <div className={`h-9 w-9 rounded-lg grid place-items-center font-mono text-xs ${
+                                !hasContent
+                                  ? "bg-muted text-muted-foreground"
+                                  : passed
+                                    ? "bg-success/20 text-success"
+                                    : "bg-primary/10 text-primary"
+                              }`}>
+                                {u}.{t.order_index}
+                              </div>
+                              {!hasContent ? (
+                                <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+                                  No content
+                                </span>
+                              ) : passed ? (
+                                <CheckCircle2 className="h-5 w-5 text-success animate-pulse-glow" />
+                              ) : readPct >= 100 || viewed ? (
+                                <Sparkles className="h-5 w-5 text-primary" />
+                              ) : (
+                                <Circle className="h-5 w-5 text-muted-foreground" />
+                              )}
                             </div>
-                            {passed ? <CheckCircle2 className="h-5 w-5 text-success animate-pulse-glow" /> :
-                             viewed ? <Sparkles className="h-5 w-5 text-primary" /> :
-                                      <Circle className="h-5 w-5 text-muted-foreground" />}
+                            <div className="font-display font-semibold leading-tight">{t.title}</div>
+                            <div className="text-[11px] text-muted-foreground mt-1 line-clamp-2">{t.summary}</div>
                           </div>
-                          <div className="font-display font-semibold leading-tight">{t.title}</div>
-                          <div className="text-[11px] text-muted-foreground mt-1 line-clamp-2">{t.summary}</div>
-                          {p && <div className="mt-3 text-[10px] font-mono text-muted-foreground">best: <span className={passed ? "text-success" : "text-warning"}>{p.best_quiz_score}%</span></div>}
+
+                          <div className="mt-3 pt-2.5 border-t border-border/40 space-y-1.5">
+                            <div className="flex items-center justify-between text-[10px] font-mono text-muted-foreground">
+                              <span>
+                                {hasContent
+                                  ? `${blockCount} block${blockCount === 1 ? "" : "s"} · ~${readMins}m`
+                                  : "Empty lesson"}
+                              </span>
+                              <span className={readPct >= 100 ? "text-primary font-semibold" : ""}>
+                                {hasContent ? `${readPct}% read` : "0%"}
+                              </span>
+                            </div>
+                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted/70">
+                              <div
+                                className={`h-full rounded-full transition-all duration-300 ${
+                                  !hasContent
+                                    ? "bg-transparent"
+                                    : passed
+                                      ? "bg-success"
+                                      : "bg-primary"
+                                }`}
+                                style={{ width: `${readPct}%` }}
+                              />
+                            </div>
+                            {hasQuizScore && (
+                              <div className="text-[10px] font-mono text-muted-foreground">
+                                quiz best: <span className={passed ? "text-success" : "text-warning"}>{p.best_quiz_score}%</span>
+                              </div>
+                            )}
+                          </div>
                         </motion.div>
                       </Link>
                     );

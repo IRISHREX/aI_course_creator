@@ -28,6 +28,7 @@ import { toast } from "sonner";
 import { LESSON_LANGUAGES, languageByCode, normalizeTranslations } from "@/lib/lessonLanguages";
 import { useCourseSettings } from "@/lib/appSettings";
 import { playLessonSound } from "@/lib/lessonExperience";
+import { saveLessonReadingProgress } from "@/lib/readingProgress";
 
 type MindmapData = ComponentProps<typeof Mindmap>["data"];
 type TopicWithMindmap = Topic & { mindmap?: MindmapData };
@@ -132,6 +133,10 @@ export default function TopicPage() {
   useEffect(() => {
     if (pages.length && pageIdx > pages.length - 1) setPageIdx(pages.length - 1);
   }, [pageIdx, pages.length]);
+  useEffect(() => {
+    if (!topic?.id || !pages.length || !(displayTopic.content || []).length) return;
+    saveLessonReadingProgress(topic.id, pageIdx, pages.length);
+  }, [topic?.id, pageIdx, pages.length, displayTopic.content]);
 
   const linkPrefix = `/course/${courseSlug}`;
   const goPreviousPage = useCallback(() => {
