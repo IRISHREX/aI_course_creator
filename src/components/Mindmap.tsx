@@ -361,12 +361,22 @@ function MindmapNode({
   );
 }
 
-export function Mindmap({ data, exportMode = false, fitView = false }: { data: Node | null | undefined; exportMode?: boolean; fitView?: boolean }) {
+export function Mindmap({
+  data,
+  exportMode = false,
+  fitView = false,
+  fitHeight = false,
+}: {
+  data: Node | null | undefined;
+  exportMode?: boolean;
+  fitView?: boolean;
+  fitHeight?: boolean;
+}) {
   const storageKey = useMemo(() => storageKeyForMindmap(data), [data]);
   const basePositioned = useMemo(() => data ? layoutMindmap(data) : [], [data]);
   const [savedPositions, setSavedPositions] = useState<SavedPositions>(() => readSavedPositions(storageKey));
   const [draggingKey, setDraggingKey] = useState<string | null>(null);
-  const [containerWidth, setContainerWidth] = useState(0);
+  const [containerSize, setContainerSize] = useState<{ width: number; height: number }>({ width: 0, height: 0 });
   const containerRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<DragState>(null);
 
@@ -378,12 +388,28 @@ export function Mindmap({ data, exportMode = false, fitView = false }: { data: N
 
   useEffect(() => {
     if (!fitView || !containerRef.current) return;
-    const updateWidth = () => setContainerWidth(containerRef.current?.clientWidth || 0);
-    updateWidth();
-    const observer = new ResizeObserver(updateWidth);
+    const updateSize = () => {
+      if (!containerRef.current) return;
+      setContainerSize({
+        width: containerRef.current.clientWidth || 0,
+        height: containerRef.current.clientHeight || 0,
+      });
+    };
+    updateSize();
+    const observer = new ResizeObserver(updateSize);
     observer.observe(containerRef.current);
     return () => observer.disconnect();
-  }, [fitView]);
+  }, [fitView, fitHeight]);
+
+  const computeScale = () => {
+    if (!fitView || !containerSize.width) return 1;
+    const wScale = (containerSize.width - 16) / CANVAS.width;
+    if (fitHeight && containerSize.height > 0) {
+      const hScale = (containerSize.height - 16) / CANVAS.height;
+      return Math.min(1, Math.max(0.2, Math.min(wScale, hScale)));
+    }
+    return Math.min(1, Math.max(0.58, wScale));
+  };
 
   const positioned = useMemo(() => basePositioned.map((item) => {
     const saved = savedPositions[item.key];
@@ -404,7 +430,7 @@ export function Mindmap({ data, exportMode = false, fitView = false }: { data: N
   const handlePointerMove = (event: React.PointerEvent<HTMLDivElement>, item: PositionedNode, width: number, height: number) => {
     const drag = dragRef.current;
     if (!drag || drag.key !== item.key) return;
-    const scale = fitView && containerWidth ? Math.min(1, Math.max(0.58, (containerWidth - 24) / CANVAS.width)) : 1;
+    const scale = computeScale();
     const nextPoint = clampNodePosition(
       drag.startX + (event.clientX - drag.startClientX) / scale,
       drag.startY + (event.clientY - drag.startClientY) / scale,
@@ -432,11 +458,15 @@ export function Mindmap({ data, exportMode = false, fitView = false }: { data: N
   if (!data) return null;
   const branches = data.children || [];
   const byKey = new Map(positioned.map((item) => [item.key, item]));
-  const scale = fitView && containerWidth ? Math.min(1, Math.max(0.58, (containerWidth - 24) / CANVAS.width)) : 1;
+  const scale = computeScale();
   return (
     <div
       ref={containerRef}
-      className={`w-full rounded-xl border border-border/70 bg-background/35 p-3 ${exportMode ? "overflow-visible" : "overflow-auto"}`}
+      className={`w-full rounded-xl border border-border/70 bg-background/35 ${
+        fitHeight
+          ? "flex h-full items-center justify-center overflow-hidden p-2"
+          : `p-3 ${exportMode ? "overflow-visible" : "overflow-auto"}`
+      }`}
       style={exportMode ? { width: CANVAS.width + 24 } : undefined}
     >
       {branches.length > 0 ? (

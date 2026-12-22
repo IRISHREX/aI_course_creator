@@ -86,7 +86,24 @@ export default function CourseReader() {
   const [pendingRead, setPendingRead] = useState(false);
   const [slidesOpen, setSlidesOpen] = useState(false);
   const [contentOpen, setContentOpen] = useState(false);
+  const [controlsVisible, setControlsVisible] = useState(true);
+  const hideTimerRef = useRef<number | null>(null);
   const { entries, updateEntry } = useSlideEntries(course?.id);
+
+  const revealControls = useCallback(() => {
+    setControlsVisible(true);
+    if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
+    hideTimerRef.current = window.setTimeout(() => {
+      setControlsVisible(false);
+    }, 3500);
+  }, []);
+
+  useEffect(() => {
+    revealControls();
+    return () => {
+      if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
+    };
+  }, [revealControls]);
 
   const slides = useMemo<PresentationSlide[]>(
     () => topics.flatMap((topic) => {
@@ -266,13 +283,25 @@ export default function CourseReader() {
   if (courseLoading || topicsLoading) return <SphericalLoader className="container py-20" label="Loading reader" />;
   if (!course) return <div className="container py-20 text-muted-foreground">Course not found.</div>;
 
+  const showChrome = controlsVisible || slidesOpen || contentOpen;
+
   return (
-    <div ref={rootRef} className="fixed inset-0 z-[100] overflow-hidden bg-[#05070a] text-white">
+    <div
+      ref={rootRef}
+      className="fixed inset-0 z-[100] overflow-hidden bg-[#05070a] text-white"
+      onMouseMove={revealControls}
+      onTouchStart={revealControls}
+      onClick={revealControls}
+    >
       {readerBackground}
       <div className="pointer-events-none absolute inset-0 bg-black/45" />
       <div className="pointer-events-none absolute inset-0 opacity-20 [background-image:linear-gradient(rgba(255,255,255,0.035)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.035)_1px,transparent_1px)] [background-size:48px_48px]" />
 
-      <header className="absolute inset-x-0 top-0 z-30 flex h-16 items-center justify-between border-b border-white/10 bg-black/45 px-3 backdrop-blur-xl sm:px-6">
+      <header
+        className={`absolute inset-x-0 top-0 z-30 flex h-16 items-center justify-between border-b border-white/10 bg-black/55 px-3 backdrop-blur-xl transition-all duration-500 sm:px-6 ${
+          showChrome ? "translate-y-0 opacity-100" : "pointer-events-none -translate-y-4 opacity-0"
+        }`}
+      >
         <div className="flex min-w-0 items-center gap-3">
           <Button asChild variant="ghost" size="icon" className="text-white/75 hover:bg-white/10 hover:text-white" title="Back to course" aria-label="Back to course">
             <Link to={`/course/${course.slug}`}><ArrowLeft className="h-5 w-5" /></Link>
@@ -346,9 +375,9 @@ export default function CourseReader() {
         </div>
       </header>
 
-      <main className="absolute inset-x-0 bottom-24 top-16 z-10 flex items-center justify-center overflow-auto p-2 sm:p-5 lg:p-7">
+      <main className="absolute inset-0 z-10 flex items-center justify-center overflow-hidden p-2 sm:p-4 lg:p-6">
         {current ? (
-          <div className="w-full max-w-[1320px]" style={{ maxWidth: "min(1320px, calc((100vh - 180px) * 1.7778))" }}>
+          <div className="w-full max-w-[1440px]" style={{ maxWidth: "min(1440px, calc((100vh - 32px) * 1.7778))" }}>
             <LessonPresentationSlide slide={current} activeItem={activeItem} sequence={slideSequence} />
           </div>
         ) : (
@@ -358,7 +387,11 @@ export default function CourseReader() {
         )}
       </main>
 
-      <footer className="absolute inset-x-0 bottom-0 z-30 border-t border-white/10 bg-black/55 px-3 pb-3 pt-2 backdrop-blur-xl sm:px-6">
+      <footer
+        className={`absolute inset-x-0 bottom-0 z-30 border-t border-white/10 bg-black/60 px-3 pb-3 pt-2 backdrop-blur-xl transition-all duration-500 sm:px-6 ${
+          showChrome ? "translate-y-0 opacity-100" : "pointer-events-none translate-y-4 opacity-0"
+        }`}
+      >
         <div className="mx-auto max-w-[1320px]">
           <div className="mb-2 flex items-center gap-3">
             <span className="hidden max-w-[45%] truncate text-xs text-white/55 sm:block">{current?.title || "Presentation"}</span>

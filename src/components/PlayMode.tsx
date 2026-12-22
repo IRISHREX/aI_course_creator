@@ -73,8 +73,26 @@ export function PlayMode({ open, onClose, title, subtitle, slides, lang = "en", 
   const voices = useSpeechVoices();
   const [activeWord, setActiveWord] = useState<number | null>(null);
   const [isFullscreen, setFullscreen] = useState(false);
+  const [controlsVisible, setControlsVisible] = useState(true);
+  const hideTimerRef = useRef<number | null>(null);
   const touchRef = useRef<{ x: number; y: number } | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
+
+  const revealControls = useCallback(() => {
+    setControlsVisible(true);
+    if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
+    hideTimerRef.current = window.setTimeout(() => {
+      setControlsVisible(false);
+    }, 3500);
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    revealControls();
+    return () => {
+      if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
+    };
+  }, [open, revealControls]);
   const utterIdRef = useRef(0);
   const supported = typeof window !== "undefined" && "speechSynthesis" in window;
 
@@ -203,7 +221,9 @@ export function PlayMode({ open, onClose, title, subtitle, slides, lang = "en", 
       className="fixed inset-0 z-[100] flex flex-col bg-[#05070d] text-foreground"
       role="dialog"
       aria-modal="true"
-      onTouchStart={onTouchStart}
+      onMouseMove={revealControls}
+      onClick={revealControls}
+      onTouchStart={(e) => { revealControls(); onTouchStart(e); }}
       onTouchEnd={onTouchEnd}
       dir={dir}
     >
@@ -211,29 +231,34 @@ export function PlayMode({ open, onClose, title, subtitle, slides, lang = "en", 
       <ThreePageBackground className="opacity-70" />
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_0%,rgba(0,0,0,0.55)_70%,rgba(0,0,0,0.85)_100%)]" />
 
-      {/* Top bar */}
-      <div className="relative z-10 flex items-center justify-between gap-3 px-4 pt-[max(env(safe-area-inset-top),0.75rem)] pb-2 sm:px-6">
-        <div className="min-w-0 flex-1">
-          <div className="truncate font-display text-sm font-semibold tracking-wide text-white/90 sm:text-base">{title}</div>
-          {subtitle && <div className="truncate text-[11px] text-white/50">{subtitle}</div>}
+      {/* Top floating bar + timing progress */}
+      <div
+        className={`absolute inset-x-0 top-0 z-20 transition-all duration-500 ${
+          controlsVisible ? "translate-y-0 opacity-100" : "pointer-events-none -translate-y-4 opacity-0"
+        }`}
+      >
+        <div className="flex items-center justify-between gap-3 px-4 pt-[max(env(safe-area-inset-top),0.75rem)] pb-2 sm:px-6">
+          <div className="min-w-0 flex-1">
+            <div className="truncate font-display text-sm font-semibold tracking-wide text-white/90 sm:text-base">{title}</div>
+            {subtitle && <div className="truncate text-[11px] text-white/50">{subtitle}</div>}
+          </div>
+          <div className="flex items-center gap-1">
+            <Button variant="ghost" size="icon" className="h-9 w-9 text-white/70 hover:text-white" onClick={toggleFullscreen} aria-label="Toggle fullscreen">
+              {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+            </Button>
+            <Button variant="ghost" size="icon" className="h-9 w-9 text-white/70 hover:text-white" onClick={onClose} aria-label="Close">
+              <X className="h-5 w-5" />
+            </Button>
+          </div>
         </div>
-        <div className="flex items-center gap-1">
-          <Button variant="ghost" size="icon" className="h-9 w-9 text-white/70 hover:text-white" onClick={toggleFullscreen} aria-label="Toggle fullscreen">
-            {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
-          </Button>
-          <Button variant="ghost" size="icon" className="h-9 w-9 text-white/70 hover:text-white" onClick={onClose} aria-label="Close">
-            <X className="h-5 w-5" />
-          </Button>
-        </div>
-      </div>
 
-      {/* Progress bar */}
-      <div className="relative z-10 mx-4 h-1 overflow-hidden rounded-full bg-white/10 sm:mx-8">
-        <motion.div className="h-full rounded-full bg-gradient-to-r from-primary to-accent" animate={{ width: `${progress}%` }} transition={{ duration: 0.4 }} />
+        <div className="mx-4 h-1 overflow-hidden rounded-full bg-white/10 sm:mx-8">
+          <motion.div className="h-full rounded-full bg-gradient-to-r from-primary to-accent" animate={{ width: `${progress}%` }} transition={{ duration: 0.4 }} />
+        </div>
       </div>
 
       {/* Slide stage */}
-      <div className="relative z-10 flex flex-1 items-center justify-center overflow-hidden px-3 py-4 sm:px-10 sm:py-6">
+      <div className="relative z-10 flex flex-1 items-center justify-center overflow-hidden px-3 py-4 sm:px-8 sm:py-6">
         <AnimatePresence mode="wait">
           <motion.div
             key={index}
@@ -241,13 +266,13 @@ export function PlayMode({ open, onClose, title, subtitle, slides, lang = "en", 
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -24, scale: 0.98 }}
             transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-            className="mx-auto w-full max-w-4xl"
+            className="mx-auto w-full max-w-6xl"
           >
-            <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-4 shadow-[0_30px_100px_-30px_rgba(0,0,0,0.7)] backdrop-blur-2xl sm:p-8 md:p-12">
-              <div className="mb-3 text-[10px] font-mono uppercase tracking-[0.3em] text-primary/70">
+            <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-4 shadow-[0_30px_100px_-30px_rgba(0,0,0,0.7)] backdrop-blur-2xl sm:p-6 md:p-8">
+              <div className="mb-2 text-[10px] font-mono uppercase tracking-[0.3em] text-primary/70">
                 Slide {index + 1} / {total}
               </div>
-              <FitBox className="h-[62vh] sm:h-[66vh]">
+              <FitBox className="h-[78vh] sm:h-[82vh]">
                 <div className="space-y-5">
                   {slide?.blocks?.map((b, i) => {
                     let off = 0;
@@ -280,8 +305,12 @@ export function PlayMode({ open, onClose, title, subtitle, slides, lang = "en", 
         </button>
       </div>
 
-      {/* Bottom control bar */}
-      <div className="relative z-10 px-3 pb-[max(env(safe-area-inset-bottom),0.75rem)] pt-2 sm:px-6">
+      {/* Bottom floating control bar */}
+      <div
+        className={`absolute inset-x-0 bottom-0 z-20 px-3 pb-[max(env(safe-area-inset-bottom),0.75rem)] pt-2 transition-all duration-500 sm:px-6 ${
+          controlsVisible ? "translate-y-0 opacity-100" : "pointer-events-none translate-y-4 opacity-0"
+        }`}
+      >
         <div className="mx-auto flex max-w-3xl items-center gap-1.5 rounded-full border border-white/10 bg-black/50 p-1.5 shadow-2xl backdrop-blur-xl sm:gap-2 sm:p-2">
           <Button variant="ghost" size="icon" className="h-10 w-10 shrink-0 text-white/80 hover:text-white sm:hidden" onClick={goPrev} disabled={index === 0} aria-label="Previous">
             <ChevronLeft className="h-5 w-5" />

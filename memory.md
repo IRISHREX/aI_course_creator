@@ -95,3 +95,12 @@
   2. Enabled `suppressErrorRendering: true` in `mermaid.initialize()` and cleaned up temporary `#d<id>` DOM nodes in `finally`.
   3. Prioritized sanitized/simplified Mermaid candidates and improved light/dark `themeVariables` contrast.
   4. Verified local TypeScript + Vite build and pushed to `origin/production`.
+
+## Play Mode Full-Screen Mindmap & Floating Auto-Hiding Controls
+- **Title**: Play Mode Full-Screen Mindmap & Auto-Hiding Video Controls
+- **Requester**: IRISHREX
+- **Steps**:
+  1. Pulled latest `production` branch.
+  2. Fixed `LessonPresentationSlide.tsx` so mindmap visual slides do not also render the bullet grid above the mindmap, and enabled `fitHeight` scaling in `Mindmap.tsx` so the full mindmap fits inside the slide viewport without scrollbars.
+  3. Updated `CourseReader.tsx` and `PlayMode.tsx` to use full-viewport slide framing with floating controls and progress/timing bar that stay visible for ~3.5s on open/interaction and then fade out.
+  4. Verified local TypeScript + Vite build and pushed to `origin/production`.

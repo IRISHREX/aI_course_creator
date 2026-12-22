@@ -67,8 +67,8 @@ export function LessonPresentationSlide({ slide, activeItem, sequence }: Props) 
       />
       <div className="absolute -right-20 -top-24 h-72 w-72 rounded-full border-[42px] border-cyan-300/10" />
       <div className="absolute bottom-14 left-0 h-px w-1/3 bg-cyan-300/20" />
-      <div className="relative z-10 flex w-full flex-col p-6 sm:p-10 lg:p-14">
-        <header className="mb-4 flex items-center justify-between gap-5 sm:mb-8">
+      <div className={`relative z-10 flex w-full flex-col ${slide.layout === "visual" && slide.mindmap ? "p-4 sm:p-6 lg:p-8" : "p-6 sm:p-10 lg:p-14"}`}>
+        <header className={`flex items-center justify-between gap-5 ${slide.layout === "visual" && slide.mindmap ? "mb-2 sm:mb-3" : "mb-4 sm:mb-8"}`}>
           <p className="font-mono text-xs uppercase tracking-[0.22em] text-cyan-300">{slide.eyebrow}</p>
           <div className="grid h-11 w-11 shrink-0 place-items-center rounded-md border border-cyan-300/30 bg-cyan-300/10 text-cyan-200 shadow-[0_0_30px_rgba(34,211,238,0.18)]">
             <Icon className="h-5 w-5" />
@@ -79,7 +79,11 @@ export function LessonPresentationSlide({ slide, activeItem, sequence }: Props) 
           initial={{ opacity: 0, y: 18 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.08, duration: 0.5 }}
-          className="max-w-5xl font-display text-3xl font-bold leading-[1.04] text-white sm:text-5xl lg:text-6xl"
+          className={`max-w-5xl font-display font-bold leading-[1.04] text-white ${
+            slide.layout === "visual" && slide.mindmap
+              ? "text-xl sm:text-3xl lg:text-4xl"
+              : "text-3xl sm:text-5xl lg:text-6xl"
+          }`}
         >
           <EmphasizedText>{slide.title}</EmphasizedText>
         </motion.h1>
@@ -94,7 +98,7 @@ export function LessonPresentationSlide({ slide, activeItem, sequence }: Props) 
           </div>
         )}
 
-        {(slide.layout === "bullets" || (slide.layout === "visual" && !slide.imageUrl && !slide.sourceBlock)) && (
+        {(slide.layout === "bullets" || (slide.layout === "visual" && !slide.imageUrl && !slide.sourceBlock && !slide.mindmap)) && (
           <div className={`mt-5 grid flex-1 content-center gap-2 sm:mt-8 sm:gap-3 ${bulletGrid}`}>
             {bullets.map((item, index) => (
               <motion.div
@@ -165,8 +169,8 @@ export function LessonPresentationSlide({ slide, activeItem, sequence }: Props) 
         )}
 
         {slide.layout === "visual" && slide.mindmap && (
-          <div className="mt-8 min-h-0 flex-1 overflow-auto rounded-md border border-white/10 bg-white/[0.04] p-3">
-            <Mindmap data={slide.mindmap as Parameters<typeof Mindmap>[0]["data"]} fitView />
+          <div className="mt-3 flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-md border border-white/10 bg-white/[0.04] p-2">
+            <Mindmap data={slide.mindmap as Parameters<typeof Mindmap>[0]["data"]} fitView fitHeight />
           </div>
         )}
 
