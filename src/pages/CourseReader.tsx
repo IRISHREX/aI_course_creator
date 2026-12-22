@@ -164,7 +164,9 @@ export default function CourseReader() {
   const utterRef = useRef<SpeechSynthesisUtterance | null>(null);
   const readTokenRef = useRef(0);
   const voices = useSpeechVoices();
-  const [prefs] = useVoicePrefs();
+  const [prefs, setPrefs] = useVoicePrefs();
+  const aiVoiceEnabled = prefs.aiVoiceEnabled !== false;
+  const aiVoiceName = prefs.aiVoiceName || "en-US-AriaNeural";
   const [slideIndex, setSlideIndex] = useState(0);
   const [activeItem, setActiveItem] = useState(-1);
   const [slideSequence, setSlideSequence] = useState(0);
@@ -177,14 +179,6 @@ export default function CourseReader() {
   const [contentOpen, setContentOpen] = useState(false);
   const [proMode, setProMode] = useState(false);
   const [highlightsMode, setHighlightsMode] = useState(false);
-  const [aiVoiceEnabled, setAiVoiceEnabled] = useState<boolean>(() => {
-    try {
-      const saved = localStorage.getItem("signal-ai-voice-enabled");
-      return saved === null ? true : saved === "true";
-    } catch {
-      return true;
-    }
-  });
   const [activeMindmapKey, setActiveMindmapKey] = useState<string | null>(null);
   const [activeLineText, setActiveLineText] = useState("");
   const [activeLineKey, setActiveLineKey] = useState<string | number>(0);
@@ -200,6 +194,8 @@ export default function CourseReader() {
   const charTimerRef = useRef<number | null>(null);
   const ttsAudioRef = useRef<HTMLAudioElement | null>(null);
   const ttsUrlCacheRef = useRef<Map<string, string>>(new Map());
+  const lastKeystrokeAtRef = useRef(0);
+  const lastWordTickRef = useRef(-1);
   const currentSpokenRef = useRef<{
     fullText: string;
     wordIdx: number;
@@ -425,7 +421,23 @@ export default function CourseReader() {
     }
     setTypedWordCount(0);
     setTypedCharCount(0);
+    setActiveProMindmap(null);
+    setActiveMindmapKey(null);
   }, [current, proMode, slideLines]);
+
+  const prefetchTts = useCallback((rawText?: string) => {
+    if (!aiVoiceEnabled || !rawText?.trim()) return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+    const normalizedKey = rawText.replace(/\s+/g, " ").trim().slice(0, 2500);
+    const cacheKey = `${aiVoiceName}::${normalizedKey}`;
+    if (!normalizedKey || ttsUrlCacheRef.current.has(cacheKey)) return;
+    backendApi.media
+      .synthesizeTts(normalizedKey, { lang: "en", voice: aiVoiceName })
+      .then((res) => {
+        if (res.url) ttsUrlCacheRef.current.set(cacheKey, res.url);
+      })
+      .catch(() => undefined);
+  }, [aiVoiceEnabled, aiVoiceName]);
 
   const speakUtteranceWithWordTracking = useCallback((
     text: string,
@@ -470,22 +482,7 @@ export default function CourseReader() {
       }
 
       let boundarySeen = false;
-      let targetChars = Math.min(displayFull.length, baseCharOffset + 4);
-      let currentChars = Math.max(1, baseCharOffset + 1);
       setTypedWordCount(Math.max(1, wordOffset + 1));
-      setTypedCharCount(currentChars);
-
-      // Smooth character-by-character typing synced to speech speed & word boundaries.
-      const charStepMs = Math.max(22, Math.round(52 / Math.max(speed, 0.5)));
-      charTimerRef.current = window.setInterval(() => {
-        if (readTokenRef.current !== token) return;
-        if (!boundarySeen) {
-          currentChars = Math.min(displayFull.length, currentChars + 1);
-        } else if (currentChars < targetChars) {
-          currentChars = Math.min(targetChars, currentChars + 1);
-        }
-        setTypedCharCount(currentChars);
-      }, charStepMs);
 
       // Smooth fallback timer in case the browser voice does not emit word boundary events.
       const msPerWord = Math.max(150, Math.round(330 / Math.max(speed, 0.5)));
@@ -495,7 +492,7 @@ export default function CourseReader() {
         fallbackCount = Math.min(words.length, fallbackCount + 1);
         const totalWordPos = Math.min(allWords.length, wordOffset + fallbackCount);
         currentSpokenRef.current.wordIdx = Math.max(0, totalWordPos - 1);
-        setTypedWordCount(totalWordPos);
+        setTypedWordCount((prev) => (prev === totalWordPos ? prev : totalWordPos));
         if (fallbackCount >= words.length && wordTimerRef.current) {
           window.clearInterval(wordTimerRef.current);
           wordTimerRef.current = null;
@@ -514,14 +511,11 @@ export default function CourseReader() {
         if (readTokenRef.current !== token || (event.name && event.name !== "word")) return;
         boundarySeen = true;
         const charIndex = (event.charIndex || 0) + baseCharOffset;
-        const nextSpace = displayFull.indexOf(" ", charIndex);
-        targetChars = nextSpace >= 0 ? nextSpace + 1 : displayFull.length;
-        if (currentChars < charIndex) currentChars = charIndex;
         const spokenPrefix = displayFull.slice(0, charIndex).trim();
         const wordCount = spokenPrefix ? spokenPrefix.split(/\s+/).length + 1 : 1;
         const clampedWord = Math.min(allWords.length, Math.max(1, wordCount));
         currentSpokenRef.current.wordIdx = Math.max(0, clampedWord - 1);
-        setTypedWordCount(clampedWord);
+        setTypedWordCount((prev) => (prev === clampedWord ? prev : clampedWord));
         onWordChar?.(charIndex);
       };
 
@@ -530,10 +524,6 @@ export default function CourseReader() {
         if (wordTimerRef.current) {
           window.clearInterval(wordTimerRef.current);
           wordTimerRef.current = null;
-        }
-        if (charTimerRef.current) {
-          window.clearInterval(charTimerRef.current);
-          charTimerRef.current = null;
         }
         setTypedWordCount(allWords.length);
         setTypedCharCount(displayFull.length);
@@ -546,10 +536,6 @@ export default function CourseReader() {
           window.clearInterval(wordTimerRef.current);
           wordTimerRef.current = null;
         }
-        if (charTimerRef.current) {
-          window.clearInterval(charTimerRef.current);
-          charTimerRef.current = null;
-        }
         setSpeechState("idle");
       };
 
@@ -558,19 +544,19 @@ export default function CourseReader() {
     };
 
     if (aiVoiceEnabled && (typeof navigator === "undefined" || navigator.onLine !== false)) {
-      const normalizedKey = text.replace(/\s+/g, " ").trim();
+      const normalizedKey = text.replace(/\s+/g, " ").trim().slice(0, 2500);
+      const cacheKey = `${aiVoiceName}::${normalizedKey}`;
       setTypedWordCount(Math.max(1, wordOffset + 1));
-      setTypedCharCount(Math.max(1, baseCharOffset + 1));
 
       (async () => {
         try {
-          let audioSrc = ttsUrlCacheRef.current.get(normalizedKey);
+          let audioSrc = ttsUrlCacheRef.current.get(cacheKey);
           if (!audioSrc) {
-            const res = await backendApi.media.synthesizeTts(normalizedKey, { lang: "en" });
+            const res = await backendApi.media.synthesizeTts(normalizedKey, { lang: "en", voice: aiVoiceName });
             if (readTokenRef.current !== token) return;
             if (res.url) {
               audioSrc = res.url;
-              ttsUrlCacheRef.current.set(normalizedKey, audioSrc);
+              ttsUrlCacheRef.current.set(cacheKey, audioSrc);
             } else if (res.audioBase64) {
               audioSrc = `data:${res.mimeType || "audio/mpeg"};base64,${res.audioBase64}`;
             }
@@ -591,11 +577,13 @@ export default function CourseReader() {
             const ratio = Math.min(1, Math.max(0, audio.currentTime / audio.duration));
             const wordPos = wordOffset + Math.max(1, Math.ceil(ratio * words.length));
             const clampedWord = Math.min(allWords.length, wordPos);
-            currentSpokenRef.current.wordIdx = Math.max(0, clampedWord - 1);
-            setTypedWordCount(clampedWord);
-            const charPos = baseCharOffset + Math.max(1, Math.ceil(ratio * text.length));
-            setTypedCharCount(Math.min(displayFull.length, charPos));
-            onWordChar?.(Math.min(displayFull.length, charPos));
+            if (clampedWord !== lastWordTickRef.current) {
+              lastWordTickRef.current = clampedWord;
+              currentSpokenRef.current.wordIdx = Math.max(0, clampedWord - 1);
+              setTypedWordCount(clampedWord);
+              const charPos = baseCharOffset + Math.max(1, Math.ceil(ratio * text.length));
+              onWordChar?.(Math.min(displayFull.length, charPos));
+            }
           };
 
           audio.onended = () => {
@@ -611,6 +599,11 @@ export default function CourseReader() {
           };
 
           await audio.play();
+          if (readTokenRef.current !== token) {
+            audio.pause();
+            audio.removeAttribute("src");
+            return;
+          }
         } catch {
           if (readTokenRef.current === token) {
             runBrowserSpeech();
@@ -621,7 +614,7 @@ export default function CourseReader() {
     }
 
     runBrowserSpeech();
-  }, [aiVoiceEnabled, selectedVoice, speed, supported]);
+  }, [aiVoiceEnabled, aiVoiceName, selectedVoice, speed, supported]);
 
   const skipWords = useCallback((delta: number) => {
     const active = currentSpokenRef.current;
@@ -634,7 +627,8 @@ export default function CourseReader() {
       playLessonSound("tap", true);
     }
 
-    const token = readTokenRef.current;
+    const token = readTokenRef.current + 1;
+    readTokenRef.current = token;
     clearTimers();
     window.speechSynthesis.cancel();
 
@@ -707,6 +701,7 @@ export default function CourseReader() {
         const words = item.text.trim().split(/\s+/).filter(Boolean);
         const clampedStart = Math.max(0, Math.min(words.length - 1, startWordIdx));
         const textToSpeak = clampedStart > 0 ? words.slice(clampedStart).join(" ") : item.text;
+        if (slideLines[idx + 1]?.text) prefetchTts(slideLines[idx + 1].text);
         stepTimerRef.current = window.setTimeout(() => {
           if (readTokenRef.current !== token) return;
           speakUtteranceWithWordTracking(
@@ -897,7 +892,11 @@ export default function CourseReader() {
 
   useEffect(() => {
     if (speechState === "playing" && typedWordCount > 0 && courseSettings.lessonSoundsEnabled) {
-      playLessonSound("keystroke", true);
+      const now = Date.now();
+      if (now - lastKeystrokeAtRef.current >= 110) {
+        lastKeystrokeAtRef.current = now;
+        playLessonSound("keystroke", true);
+      }
     }
   }, [typedWordCount, speechState, courseSettings.lessonSoundsEnabled]);
 
@@ -953,8 +952,8 @@ export default function CourseReader() {
       if (resumeBookmarkRef.current) {
         resumeBookmarkRef.current.wordIdx = currentSpokenRef.current.wordIdx;
       }
-      clearTimers();
       readTokenRef.current += 1;
+      clearTimers();
       window.speechSynthesis.cancel();
       setSpeechState("paused");
     } else if (speechState === "paused") {
@@ -1036,12 +1035,7 @@ export default function CourseReader() {
             size="sm"
             onClick={() => {
               const next = !aiVoiceEnabled;
-              setAiVoiceEnabled(next);
-              try {
-                localStorage.setItem("signal-ai-voice-enabled", String(next));
-              } catch {
-                // ignore
-              }
+              setPrefs({ ...prefs, aiVoiceEnabled: next });
               toast.success(next ? "AI Neural Voice enabled (S3 cached)" : "Switched to browser voice");
             }}
             className={`h-8 gap-1.5 rounded-full border px-3 text-xs font-medium transition ${
@@ -1089,7 +1083,7 @@ export default function CourseReader() {
               <Link to={`/course/${course.slug}/topic/${current.topicSlug}`}><BookOpen className="h-4 w-4" /></Link>
             </Button>
           )}
-          <VoiceSettingsPopover triggerClassName="text-white/70 hover:bg-white/10 hover:text-white" />
+          <VoiceSettingsPopover contentClassName="z-[130]" triggerClassName="text-white/70 hover:bg-white/10 hover:text-white" />
           <BackgroundMusicControl active />
           <Button
             variant="ghost"
@@ -1114,7 +1108,7 @@ export default function CourseReader() {
                 {courseSettings.lessonGraphicsEnabled ? <MonitorPlay className="h-4 w-4" /> : <MonitorOff className="h-4 w-4" />}
               </Button>
             </PopoverTrigger>
-            <PopoverContent className="w-72" align="end">
+            <PopoverContent className="z-[130] w-72" align="end">
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-3">
                   <Label className="text-xs">Animated background</Label>
@@ -1180,6 +1174,7 @@ export default function CourseReader() {
                   lineText={activeLineText || currentTopic?.title || current.title}
                   typedWordCount={typedWordCount}
                   typedCharCount={typedCharCount}
+                  speechSpeed={speed}
                   isPlaying={speechState === "playing"}
                   lineKey={activeLineKey}
                 />
@@ -1317,7 +1312,7 @@ export default function CourseReader() {
       </footer>
 
       <Sheet open={slidesOpen} onOpenChange={setSlidesOpen}>
-        <SheetContent side="left" className="w-[88vw] overflow-hidden p-0 sm:max-w-md">
+        <SheetContent side="left" className="z-[120] w-[88vw] overflow-hidden p-0 sm:max-w-md">
           <SheetHeader className="border-b border-border/70 p-5">
             <SheetTitle>Slides</SheetTitle>
             <SheetDescription>{slides.length ? `${slideIndex + 1} of ${slides.length}` : "No slides available"}</SheetDescription>
@@ -1341,7 +1336,7 @@ export default function CourseReader() {
       </Sheet>
 
       <Sheet open={contentOpen} onOpenChange={setContentOpen}>
-        <SheetContent side="right" className="w-[92vw] overflow-hidden p-0 sm:max-w-xl">
+        <SheetContent side="right" className="z-[120] w-[92vw] overflow-hidden p-0 sm:max-w-xl">
           <SheetHeader className="border-b border-border/70 p-5">
             <SheetTitle>Slide Content</SheetTitle>
             <SheetDescription>{current?.eyebrow || "Generated presentation content"}</SheetDescription>

@@ -1,12 +1,12 @@
 import { useMemo, useState } from "react";
-import { Settings2 } from "lucide-react";
+import { AudioLines, Settings2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { useVoicePrefs, useSpeechVoices } from "@/lib/voicePrefs";
+import { AI_NEURAL_VOICES, useVoicePrefs, useSpeechVoices } from "@/lib/voicePrefs";
 import { cn } from "@/lib/utils";
 
 interface Props {
@@ -63,6 +63,48 @@ export function VoiceSettingsPopover({
       </PopoverTrigger>
       <PopoverContent side={side} align={align} className={cn("w-80", contentClassName)}>
         <div className="space-y-4">
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-border/70 bg-muted/30 px-3 py-2">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-xs font-semibold">
+                <AudioLines className="h-3.5 w-3.5 text-primary" />
+                AI Neural Voice
+              </div>
+              <div className="text-[10px] text-muted-foreground">
+                Saved in S3 on first read · Offline fallback
+              </div>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant={prefs.aiVoiceEnabled !== false ? "neon" : "outline"}
+              className="h-7 px-2.5 text-xs"
+              onClick={() => setPrefs({ ...prefs, aiVoiceEnabled: prefs.aiVoiceEnabled === false })}
+            >
+              {prefs.aiVoiceEnabled !== false ? "On" : "Off"}
+            </Button>
+          </div>
+
+          {prefs.aiVoiceEnabled !== false ? (
+            <div>
+              <Label className="text-xs flex items-center justify-between">
+                <span>AI Voice Model</span>
+                <span className="text-[10px] font-mono text-muted-foreground">{AI_NEURAL_VOICES.length} neural</span>
+              </Label>
+              <Select
+                value={prefs.aiVoiceName || "en-US-AriaNeural"}
+                onValueChange={(v) => setPrefs({ ...prefs, aiVoiceName: v })}
+              >
+                <SelectTrigger className="mt-1.5 h-9">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {AI_NEURAL_VOICES.map((v) => (
+                    <SelectItem key={v.id} value={v.id}>{v.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          ) : (
           <div>
             <Label className="text-xs flex items-center justify-between">
               <span>Voice</span>
@@ -121,6 +163,7 @@ export function VoiceSettingsPopover({
               </button>
             )}
           </div>
+          )}
           <div>
             <Label className="text-xs flex justify-between">
               <span>Speed</span>

@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import type { PresentationSlide } from "@/lib/lessonPresentation";
 import { BlockRenderer } from "@/components/BlockRenderer";
@@ -12,6 +13,7 @@ interface ProReaderViewProps {
   lineText: string;
   typedWordCount: number;
   typedCharCount?: number;
+  speechSpeed?: number;
   isPlaying: boolean;
   lineKey: string | number;
   compact?: boolean;
@@ -94,6 +96,7 @@ export function ProReaderView({
   lineText,
   typedWordCount,
   typedCharCount,
+  speechSpeed = 1,
   isPlaying,
   lineKey,
   compact = false,
@@ -107,8 +110,25 @@ export function ProReaderView({
   const visibleWords = bodyWords.slice(0, visibleCount);
 
   const totalChars = lineText.length;
-  const charProgress = typeof typedCharCount === "number"
-    ? (isPlaying ? Math.max(1, Math.min(totalChars, typedCharCount)) : totalChars)
+  const [localChars, setLocalChars] = useState(1);
+
+  useEffect(() => {
+    setLocalChars(1);
+  }, [lineKey, lineText]);
+
+  useEffect(() => {
+    if (!isPlaying || compact) return;
+    const stepMs = Math.max(28, Math.round(52 / Math.max(speechSpeed, 0.5)));
+    const id = window.setInterval(() => {
+      setLocalChars((prev) => (prev < totalChars ? prev + 1 : prev));
+    }, stepMs);
+    return () => window.clearInterval(id);
+  }, [compact, isPlaying, lineKey, speechSpeed, totalChars]);
+
+  const charProgress = !compact
+    ? (isPlaying
+        ? Math.max(1, Math.min(totalChars, Math.max(localChars, typeof typedCharCount === "number" ? typedCharCount : 1)))
+        : totalChars)
     : null;
   const headingPrefixLen = heading && body ? Math.max(0, lineText.length - body.length) : 0;
   const visibleHeading = heading

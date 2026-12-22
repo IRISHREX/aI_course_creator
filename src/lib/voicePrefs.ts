@@ -6,9 +6,27 @@ export interface VoicePrefs {
   voiceURI?: string;
   rate: number;
   pitch: number;
+  aiVoiceEnabled?: boolean;
+  aiVoiceName?: string;
 }
 
-export const DEFAULT_VOICE_PREFS: VoicePrefs = { rate: 1, pitch: 1 };
+export const AI_NEURAL_VOICES = [
+  { id: "en-US-AriaNeural", label: "Aria — English US (Natural)" },
+  { id: "en-US-GuyNeural", label: "Guy — English US (Male)" },
+  { id: "en-US-JennyNeural", label: "Jenny — English US (Warm)" },
+  { id: "en-GB-SoniaNeural", label: "Sonia — English UK" },
+  { id: "en-IN-NeerjaNeural", label: "Neerja — English India" },
+  { id: "en-IN-PrabhatNeural", label: "Prabhat — English India (Male)" },
+  { id: "hi-IN-SwaraNeural", label: "Swara — Hindi" },
+  { id: "bn-IN-TanishaaNeural", label: "Tanishaa — Bengali" },
+] as const;
+
+export const DEFAULT_VOICE_PREFS: VoicePrefs = {
+  rate: 1,
+  pitch: 1,
+  aiVoiceEnabled: true,
+  aiVoiceName: "en-US-AriaNeural",
+};
 
 export const speechLangMap: Record<string, string> = {
   en: "en-US", bn: "bn-BD", hi: "hi-IN", ur: "ur-PK", ar: "ar-SA", zh: "zh-CN",

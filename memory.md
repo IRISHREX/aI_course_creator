@@ -142,3 +142,4 @@
   2. Added `backendApi.media.synthesizeTts` in `client.ts`.
   3. Wired AI Neural Voice playback with `ontimeupdate` word/char sync, session URL cache, `AI Voice` toggle, and automatic fallback to `window.speechSynthesis` when offline or on error in `CourseReader.tsx`.
   4. Verified local backend and frontend builds and pushed to `origin/production`.
+- **VoiceSettingsPopover AI Voice, Lag Fix & Sheet Z-Index**: Added `AI Neural Voice` toggle + 8 neural voice models in `VoiceSettingsPopover.tsx` / `voicePrefs.ts`, moved typing animation inside `ProReaderView.tsx` + added TTS prefetching to eliminate lag, incremented `readTokenRef` in `pauseReading` & `skipWords` so audio never keeps playing after Pause, and set `z-[120]`/`z-[130]` on `SheetContent` and `PopoverContent` in `CourseReader.tsx` so the Slides list and popovers appear on top.
