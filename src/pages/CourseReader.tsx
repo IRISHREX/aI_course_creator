@@ -70,6 +70,63 @@ function useSlideEntries(courseId?: string) {
   return { entries, updateEntry };
 }
 
+function elaborateCardFromTopic(
+  card: { key: string; label: string; info: string; depth: number },
+  topic?: TopicWithMindmap,
+): string {
+  const base = card.info ? `${card.label}: ${card.info}` : card.label;
+  const blocks = Array.isArray(topic?.content) ? (topic!.content as any[]) : [];
+  if (!blocks.length) return base;
+
+  if (card.depth === 0) {
+    const summary = String(topic?.summary || "").trim();
+    const firstText = blocks.find((b) => b?.type === "text" && typeof b.value === "string")?.value || "";
+    const firstSentence = String(firstText).split(/(?<=[.!?])\s+/)[0]?.trim() || "";
+    const combined = [card.label, summary || card.info, firstSentence && firstSentence !== summary ? firstSentence : ""]
+      .filter(Boolean)
+      .join(". ");
+    return combined.slice(0, 360);
+  }
+
+  const stopWords = new Set(["the", "and", "for", "with", "that", "this", "from", "into", "are", "was", "were", "have", "has"]);
+  const keywords = `${card.label} ${card.info}`
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .split(/\s+/)
+    .filter((w) => w.length >= 3 && !stopWords.has(w));
+
+  const candidates: Array<{ text: string; score: number }> = [];
+  for (const block of blocks) {
+    if (!block || typeof block !== "object") continue;
+    let raw = "";
+    if (block.type === "text" || block.type === "highlight") raw = String(block.value || "");
+    else if (block.type === "list") raw = [block.title, ...(Array.isArray(block.items) ? block.items : [])].filter(Boolean).join(". ");
+    else if (block.type === "timeline" && Array.isArray(block.items)) {
+      raw = block.items.map((it: any) => [it?.label, it?.desc].filter(Boolean).join(": ")).join(". ");
+    }
+    const sentences = raw.split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter((s) => s.length > 20);
+    for (const sentence of sentences) {
+      const lower = sentence.toLowerCase();
+      let score = block.type === "highlight" ? 0.5 : 0;
+      for (const kw of keywords) {
+        if (lower.includes(kw)) score += 1;
+      }
+      if (score >= 1) candidates.push({ text: sentence, score });
+    }
+  }
+
+  if (!candidates.length) return base;
+  candidates.sort((a, b) => b.score - a.score);
+  const picked: string[] = [];
+  for (const c of candidates) {
+    if (picked.some((p) => p === c.text)) continue;
+    picked.push(c.text);
+    if (picked.length >= 2 || picked.join(" ").length >= 280) break;
+  }
+  const elaboration = picked.join(" ").slice(0, 340);
+  return `${card.label}: ${elaboration}`;
+}
+
 export default function CourseReader() {
   const { courseSlug } = useParams();
   const { course, loading: courseLoading } = useCourseBySlug(courseSlug);
@@ -92,6 +149,7 @@ export default function CourseReader() {
   const [slidesOpen, setSlidesOpen] = useState(false);
   const [contentOpen, setContentOpen] = useState(false);
   const [proMode, setProMode] = useState(false);
+  const [highlightsMode, setHighlightsMode] = useState(false);
   const [activeMindmapKey, setActiveMindmapKey] = useState<string | null>(null);
   const [activeLineText, setActiveLineText] = useState("");
   const [activeLineKey, setActiveLineKey] = useState<string | number>(0);
@@ -457,9 +515,10 @@ export default function CourseReader() {
       return;
     }
 
-    // 2. Standard Mindmap slide: zoom into each card while reading, zoom out between cards.
-    if (current?.mindmap) {
-      const cards = flattenMindmapCards(current.mindmap as Parameters<typeof flattenMindmapCards>[0]);
+    // 2. Standard Mindmap slide OR Read Highlights mode: zoom into each card while reading, zoom out between cards.
+    const activeMap = current?.mindmap || (highlightsMode ? (currentTopic as any)?.mindmap : null);
+    if (activeMap) {
+      const cards = flattenMindmapCards(activeMap as Parameters<typeof flattenMindmapCards>[0]);
       if (cards.length > 0) {
         const readCardAt = (idx: number) => {
           if (readTokenRef.current !== token) return;
@@ -472,7 +531,9 @@ export default function CourseReader() {
             return;
           }
           const card = cards[idx];
-          const cardText = card.info ? `${card.label}: ${card.info}` : card.label;
+          const cardText = highlightsMode
+            ? elaborateCardFromTopic(card, currentTopic)
+            : (card.info ? `${card.label}: ${card.info}` : card.label);
           const spokenText = idx === 0 && customEntry.trim() ? `${customEntry.trim()}. ${cardText}` : cardText;
           setActiveMindmapKey(card.key);
           setActiveLineText(cardText);
@@ -517,7 +578,7 @@ export default function CourseReader() {
         setActiveItem(nextItem);
       },
     );
-  }, [clearTimers, current, customEntry, proMode, slideLines, speakUtteranceWithWordTracking, supported]);
+  }, [clearTimers, current, currentTopic, customEntry, highlightsMode, proMode, slideLines, speakUtteranceWithWordTracking, supported]);
 
   const prevTopicIdRef = useRef<string | undefined>(undefined);
 
@@ -674,6 +735,7 @@ export default function CourseReader() {
             onClick={() => {
               const next = !proMode;
               stopReading();
+              setHighlightsMode(false);
               setProMode(next);
               if (next) setPendingRead(true);
             }}
@@ -682,7 +744,7 @@ export default function CourseReader() {
                 ? "border-cyan-300/60 bg-cyan-300/20 text-cyan-200 shadow-[0_0_20px_rgba(34,211,238,0.28)]"
                 : "border-white/15 bg-white/5 text-white/75 hover:bg-white/10 hover:text-white"
             }`}
-            title="Toggle Read Like a Pro kinetic video mode"
+            title="Toggle Read Like a Pro (read everything)"
           >
             <Sparkles className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Read Like a Pro</span>
@@ -800,15 +862,19 @@ export default function CourseReader() {
             ) : (
               <>
                 <LessonPresentationSlide
-                  slide={current}
+                  slide={
+                    highlightsMode && (current.mindmap || (currentTopic as any)?.mindmap)
+                      ? { ...current, layout: "visual", mindmap: current.mindmap || (currentTopic as any)?.mindmap }
+                      : current
+                  }
                   activeItem={activeItem}
                   sequence={slideSequence}
                   activeMindmapKey={activeMindmapKey}
                 />
-                {proMode && current.mindmap && activeLineText && (
+                {highlightsMode && activeLineText && (
                   <div className="pointer-events-none absolute inset-x-4 bottom-4 z-30">
                     <ProReaderView
-                      slideTitle={current.title}
+                      slideTitle={currentTopic?.title || current.title}
                       lineText={activeLineText}
                       typedWordCount={typedWordCount}
                       isPlaying={speechState === "playing"}
@@ -869,6 +935,24 @@ export default function CourseReader() {
               <Button variant="ghost" size="icon" className="text-white/70 hover:bg-white/10 hover:text-white" onClick={() => goToSlide(slideIndex + 1, true)} disabled={slideIndex >= slides.length - 1} title="Next slide" aria-label="Next slide">
                 <SkipForward className="h-5 w-5" />
               </Button>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !highlightsMode;
+                  stopReading();
+                  setProMode(false);
+                  setHighlightsMode(next);
+                  if (next) setPendingRead(true);
+                }}
+                className={`ml-1 h-9 rounded-full border px-3 text-xs font-medium transition ${
+                  highlightsMode
+                    ? "border-amber-300/60 bg-amber-300/20 text-amber-200 shadow-[0_0_20px_rgba(251,191,36,0.28)]"
+                    : "border-white/15 bg-white/5 text-white/75 hover:bg-white/10 hover:text-white"
+                }`}
+                title="Zoom into mind map cards and read elaborated highlights from lesson content"
+              >
+                Read Highlights
+              </button>
             </div>
 
             <div className="flex min-w-20 items-center justify-end gap-2">
