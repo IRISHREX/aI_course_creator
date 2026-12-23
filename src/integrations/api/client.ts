@@ -2392,10 +2392,17 @@ Rules:
 
           for (let i = 1; i < normalizedSubs.length; i++) {
             const sub = normalizedSubs[i];
+            const slugBase = `${String(topic.slug || "lesson").replace(/-[a-z0-9]{5,}$/i, "")}-${sub.title}`
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, "-")
+              .replace(/(^-|-$)/g, "")
+              .slice(0, 80);
+            const uniqueSlug = `${slugBase || "submodule"}-${Date.now().toString(36)}${i}`;
             await api("/topics", {
               method: "POST",
               body: JSON.stringify({
                 courseId: topic.course_id,
+                slug: uniqueSlug,
                 unit: topic.unit,
                 orderIndex: baseOrder + i,
                 title: sub.title,
