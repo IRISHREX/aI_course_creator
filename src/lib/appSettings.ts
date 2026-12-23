@@ -9,6 +9,10 @@ export type LessonVisualStyle =
   | "explosion"
   | "dna"
   | "shapeshift"
+  | "ocean"
+  | "birds"
+  | "aeroplane"
+  | "butterfly"
   | "random";
 export type ProTransitionId = "typewriter" | "slide-left" | "slide-right" | "scale-pop";
 export type ProTransitionMode = "auto" | "jumble" | "single";

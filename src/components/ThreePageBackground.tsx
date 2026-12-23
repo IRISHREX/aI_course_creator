@@ -2,8 +2,11 @@ import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { cn } from "@/lib/utils";
 
-const ThreePageBackground = ({ className }: { className?: string }) => {
+const ThreePageBackground = ({ className, paused = false }: { className?: string; paused?: boolean }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
+  const resumeRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -67,7 +70,10 @@ const ThreePageBackground = ({ className }: { className?: string }) => {
     };
 
     const render = (now = 0) => {
-      if (!visible || document.hidden) return;
+      if (!visible || document.hidden || pausedRef.current) {
+        frame = 0;
+        return;
+      }
       frame = requestAnimationFrame(render);
       if (now - lastFrame < 33) return;
       lastFrame = now;
@@ -95,9 +101,16 @@ const ThreePageBackground = ({ className }: { className?: string }) => {
     observer.observe(container);
     document.addEventListener("visibilitychange", onVisibilityChange);
     resize();
-    render();
+    resumeRef.current = () => {
+      if (visible && !document.hidden && !pausedRef.current && !frame) {
+        frame = requestAnimationFrame(render);
+      }
+    };
+    renderer.render(scene, camera);
+    if (!pausedRef.current) frame = requestAnimationFrame(render);
 
     return () => {
+      resumeRef.current = null;
       cancelAnimationFrame(frame);
       document.removeEventListener("visibilitychange", onVisibilityChange);
       resizeObserver.disconnect();
@@ -111,6 +124,10 @@ const ThreePageBackground = ({ className }: { className?: string }) => {
       renderer.domElement.remove();
     };
   }, []);
+
+  useEffect(() => {
+    if (!paused) resumeRef.current?.();
+  }, [paused]);
 
   return <div ref={containerRef} className={cn("pointer-events-none absolute inset-0 z-0 overflow-hidden", className)} aria-hidden="true" />;
 };

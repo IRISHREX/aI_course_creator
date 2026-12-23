@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { ArrowLeft, Atom, AudioLines, BookOpen, Dna, FastForward, FileText, Flame, Gauge, Languages, ListTree, Maximize2, Minimize2, MonitorOff, MonitorPlay, Orbit, Pause, Play, Rewind, RotateCcw, Settings2, Shapes, Share2, Shuffle, SkipBack, SkipForward, Sparkles, Square } from "lucide-react";
+import { ArrowLeft, Atom, AudioLines, Bird, BookOpen, Dna, FastForward, Feather, FileText, Flame, Gauge, Languages, ListTree, Maximize2, Minimize2, MonitorOff, MonitorPlay, Orbit, Pause, Plane, Play, Rewind, RotateCcw, Settings2, Shapes, Share2, Shuffle, SkipBack, SkipForward, Sparkles, Square, Waves } from "lucide-react";
 import { toast } from "sonner";
 import { backendApi } from "@/integrations/api/client";
 import { Button } from "@/components/ui/button";
@@ -39,6 +39,10 @@ const ALL_PRO_TRANSITIONS: Array<{ id: ProTransitionId; label: string }> = [
   { id: "scale-pop", label: "Scale Pop" },
 ];
 const RANDOM_THREE_PRESETS: Array<Exclude<LessonVisualStyle, "random">> = [
+  "ocean",
+  "birds",
+  "aeroplane",
+  "butterfly",
   "molecules",
   "explosion",
   "dna",
@@ -370,20 +374,26 @@ export default function CourseReader() {
       ? RANDOM_THREE_PRESETS[randomBgIdx % RANDOM_THREE_PRESETS.length]
       : courseSettings.lessonVisualStyle;
 
+  const bgPaused = speechState !== "playing";
+
   const readerBackground = useMemo(() => {
     if (!courseSettings.lessonGraphicsEnabled) return null;
     if (
       effectiveVisualStyle === "molecules" ||
       effectiveVisualStyle === "explosion" ||
       effectiveVisualStyle === "dna" ||
-      effectiveVisualStyle === "shapeshift"
+      effectiveVisualStyle === "shapeshift" ||
+      effectiveVisualStyle === "ocean" ||
+      effectiveVisualStyle === "birds" ||
+      effectiveVisualStyle === "aeroplane" ||
+      effectiveVisualStyle === "butterfly"
     ) {
-      return <PlayModeThreeBackground preset={effectiveVisualStyle} className="fixed opacity-75" />;
+      return <PlayModeThreeBackground preset={effectiveVisualStyle} paused={bgPaused} className="fixed opacity-75" />;
     }
-    if (effectiveVisualStyle === "particles") return <ThreeParticleBackground className="fixed opacity-55" />;
-    if (effectiveVisualStyle === "orbit") return <ThreePageBackground className="fixed opacity-70" />;
-    return <LessonTerrainBackground className="fixed opacity-45" />;
-  }, [courseSettings.lessonGraphicsEnabled, effectiveVisualStyle]);
+    if (effectiveVisualStyle === "particles") return <ThreeParticleBackground paused={bgPaused} className="fixed opacity-55" />;
+    if (effectiveVisualStyle === "orbit") return <ThreePageBackground paused={bgPaused} className="fixed opacity-70" />;
+    return <LessonTerrainBackground paused={bgPaused} className="fixed opacity-45" />;
+  }, [bgPaused, courseSettings.lessonGraphicsEnabled, effectiveVisualStyle]);
 
   const proTransitionMode: ProTransitionMode = courseSettings.proTransitionMode || "auto";
   const selectedProTransitions: ProTransitionId[] =
@@ -1258,6 +1268,8 @@ export default function CourseReader() {
             {slides.length ? `${String(slideIndex + 1).padStart(2, "0")} / ${String(slides.length).padStart(2, "0")}` : "00 / 00"}
           </div>
 
+          <BackgroundMusicControl active={speechState === "playing"} triggerClassName="rounded-full border border-white/15 bg-white/5 text-white/85 hover:bg-white/15 hover:text-white" />
+
           <Popover>
             <PopoverTrigger asChild>
               <Button
@@ -1287,6 +1299,10 @@ export default function CourseReader() {
                 </div>
                 <div className="grid grid-cols-4 gap-1.5">
                   {[
+                    { value: "ocean" as const, label: "Ocean", icon: Waves },
+                    { value: "birds" as const, label: "Birds", icon: Bird },
+                    { value: "aeroplane" as const, label: "Plane", icon: Plane },
+                    { value: "butterfly" as const, label: "Butterfly", icon: Feather },
                     { value: "molecules" as const, label: "Molecules", icon: Atom },
                     { value: "explosion" as const, label: "Explosion", icon: Flame },
                     { value: "dna" as const, label: "DNA", icon: Dna },
@@ -1378,7 +1394,6 @@ export default function CourseReader() {
                     {aiVoiceEnabled ? "AI Voice" : "Browser Voice"}
                   </Button>
                   <VoiceSettingsPopover contentClassName="z-[140]" triggerClassName="h-8 w-8 border border-border/60" />
-                  <BackgroundMusicControl active />
                 </div>
                 {availableLanguages.length > 1 && (
                   <Select

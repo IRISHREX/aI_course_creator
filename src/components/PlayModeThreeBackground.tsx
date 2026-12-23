@@ -2,15 +2,27 @@ import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { cn } from "@/lib/utils";
 
-export type PlayThreePreset = "molecules" | "explosion" | "dna" | "shapeshift";
+export type PlayThreePreset =
+  | "molecules"
+  | "explosion"
+  | "dna"
+  | "shapeshift"
+  | "ocean"
+  | "birds"
+  | "aeroplane"
+  | "butterfly";
 
 interface PlayModeThreeBackgroundProps {
   preset: PlayThreePreset;
   className?: string;
+  paused?: boolean;
 }
 
-export function PlayModeThreeBackground({ preset, className }: PlayModeThreeBackgroundProps) {
+export function PlayModeThreeBackground({ preset, className, paused = false }: PlayModeThreeBackgroundProps) {
   const mountRef = useRef<HTMLDivElement>(null);
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
+  const resumeRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     const mount = mountRef.current;
@@ -229,6 +241,222 @@ export function PlayModeThreeBackground({ preset, className }: PlayModeThreeBack
         root.rotation.z = 0.28;
         root.rotation.x = Math.sin(elapsed * 0.4) * 0.18;
       };
+    } else if (preset === "ocean") {
+      const planeGeo = new THREE.PlaneGeometry(30, 22, 38, 28);
+      const posAttr = planeGeo.attributes.position as THREE.BufferAttribute;
+      const baseXY = new Float32Array(posAttr.count * 2);
+      for (let i = 0; i < posAttr.count; i += 1) {
+        baseXY[i * 2] = posAttr.getX(i);
+        baseXY[i * 2 + 1] = posAttr.getY(i);
+      }
+      const oceanMat = new THREE.MeshBasicMaterial({
+        color: 0x0ea5e9,
+        wireframe: true,
+        transparent: true,
+        opacity: 0.45,
+      });
+      const oceanMesh = new THREE.Mesh(planeGeo, oceanMat);
+      oceanMesh.rotation.x = -Math.PI / 2.65;
+      oceanMesh.position.y = -1.6;
+      root.add(oceanMesh);
+
+      const foamGeo = new THREE.BufferGeometry();
+      const foamCount = 90;
+      const foamPos = new Float32Array(foamCount * 3);
+      for (let i = 0; i < foamCount; i += 1) {
+        foamPos[i * 3] = (Math.random() - 0.5) * 26;
+        foamPos[i * 3 + 1] = (Math.random() - 0.5) * 18;
+        foamPos[i * 3 + 2] = 0.15;
+      }
+      const foamAttr = new THREE.BufferAttribute(foamPos, 3);
+      foamAttr.setUsage(THREE.DynamicDrawUsage);
+      foamGeo.setAttribute("position", foamAttr);
+      const foamMat = new THREE.PointsMaterial({ color: 0xa5f3fc, size: 0.14, transparent: true, opacity: 0.65 });
+      const foam = new THREE.Points(foamGeo, foamMat);
+      oceanMesh.add(foam);
+      disposables.push(planeGeo, oceanMat, foamGeo, foamMat);
+
+      stepScene = (elapsed) => {
+        for (let i = 0; i < posAttr.count; i += 1) {
+          const x = baseXY[i * 2];
+          const y = baseXY[i * 2 + 1];
+          const wave =
+            Math.sin(x * 0.42 + elapsed * 1.4) * 0.68 +
+            Math.cos(y * 0.55 - elapsed * 1.1) * 0.46 +
+            Math.sin((x + y) * 0.28 + elapsed * 0.9) * 0.35;
+          posAttr.setZ(i, wave);
+        }
+        posAttr.needsUpdate = true;
+        for (let i = 0; i < foamCount; i += 1) {
+          const x = foamPos[i * 3];
+          const y = foamPos[i * 3 + 1];
+          foamPos[i * 3 + 2] =
+            Math.sin(x * 0.42 + elapsed * 1.4) * 0.68 +
+            Math.cos(y * 0.55 - elapsed * 1.1) * 0.46 +
+            0.22;
+        }
+        foamAttr.needsUpdate = true;
+        oceanMesh.rotation.z = Math.sin(elapsed * 0.2) * 0.06;
+      };
+    } else if (preset === "birds") {
+      const birdCount = 16;
+      const wingGeo = new THREE.PlaneGeometry(0.65, 0.22);
+      wingGeo.translate(0.325, 0, 0);
+      const wingMat = new THREE.MeshBasicMaterial({
+        color: 0x7dd3fc,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.78,
+      });
+      disposables.push(wingGeo, wingMat);
+
+      const birds = Array.from({ length: birdCount }, (_, i) => {
+        const g = new THREE.Group();
+        const left = new THREE.Mesh(wingGeo, wingMat);
+        const right = new THREE.Mesh(wingGeo, wingMat);
+        right.scale.x = -1;
+        g.add(left, right);
+        const scale = 0.65 + (i % 4) * 0.22;
+        g.scale.setScalar(scale);
+        root.add(g);
+        return {
+          group: g,
+          left,
+          right,
+          xOffset: (i % 5) * 4.2 - 8,
+          yBase: (Math.floor(i / 5) - 1.5) * 2.2 + (i % 3) * 0.4,
+          zBase: -2 + (i % 4) * 1.2,
+          speed: 1.5 + (i % 5) * 0.35,
+          flapSpeed: 5.5 + (i % 3) * 1.4,
+          phase: i * 0.7,
+        };
+      });
+
+      stepScene = (elapsed) => {
+        for (const b of birds) {
+          const span = 26;
+          const x = (((b.xOffset + elapsed * b.speed + span / 2) % span) + span) % span - span / 2;
+          const y = b.yBase + Math.sin(elapsed * 1.1 + b.phase) * 0.85;
+          b.group.position.set(x, y, b.zBase);
+          b.group.rotation.y = 0.35;
+          b.group.rotation.z = Math.cos(elapsed * 1.1 + b.phase) * 0.12;
+          const flap = Math.sin(elapsed * b.flapSpeed + b.phase) * 0.75;
+          b.left.rotation.z = flap;
+          b.right.rotation.z = -flap;
+        }
+      };
+    } else if (preset === "aeroplane") {
+      const plane = new THREE.Group();
+      const bodyGeo = new THREE.ConeGeometry(0.28, 2.2, 8);
+      bodyGeo.rotateZ(-Math.PI / 2);
+      const bodyMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.92 });
+      const fuselage = new THREE.Mesh(bodyGeo, bodyMat);
+
+      const wingGeo = new THREE.BoxGeometry(0.75, 0.05, 3.0);
+      const wingMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.85 });
+      const wings = new THREE.Mesh(wingGeo, wingMat);
+      wings.position.x = -0.15;
+
+      const tailGeo = new THREE.BoxGeometry(0.35, 0.55, 0.06);
+      const tail = new THREE.Mesh(tailGeo, wingMat);
+      tail.position.set(-0.9, 0.25, 0);
+
+      const hTailGeo = new THREE.BoxGeometry(0.32, 0.04, 1.05);
+      const hTail = new THREE.Mesh(hTailGeo, wingMat);
+      hTail.position.set(-0.88, 0, 0);
+
+      plane.add(fuselage, wings, tail, hTail);
+      plane.scale.setScalar(1.15);
+      root.add(plane);
+
+      const trailCount = 48;
+      const trailPositions = new Float32Array(trailCount * 3);
+      const trailGeo = new THREE.BufferGeometry();
+      const trailAttr = new THREE.BufferAttribute(trailPositions, 3);
+      trailAttr.setUsage(THREE.DynamicDrawUsage);
+      trailGeo.setAttribute("position", trailAttr);
+      const trailMat = new THREE.PointsMaterial({ color: 0x7dd3fc, size: 0.16, transparent: true, opacity: 0.65 });
+      const trail = new THREE.Points(trailGeo, trailMat);
+      root.add(trail);
+      disposables.push(bodyGeo, bodyMat, wingGeo, wingMat, tailGeo, hTailGeo, trailGeo, trailMat);
+
+      const startX = -14;
+      const startY = -8.5;
+      const endX = 14;
+      const endY = 8.5;
+      const angle = Math.atan2(endY - startY, endX - startX);
+
+      stepScene = (elapsed) => {
+        const progress = (elapsed * 0.14) % 1;
+        const x = startX + (endX - startX) * progress;
+        const y = startY + (endY - startY) * progress + Math.sin(progress * Math.PI * 2) * 0.35;
+        const z = -1.5 + Math.sin(progress * Math.PI) * 2.2;
+        plane.position.set(x, y, z);
+        plane.rotation.z = angle;
+        plane.rotation.x = Math.sin(elapsed * 1.4) * 0.18 + 0.32;
+
+        for (let i = 0; i < trailCount; i += 1) {
+          const back = (i + 1) * 0.22;
+          trailPositions[i * 3] = x - Math.cos(angle) * back + Math.sin(elapsed * 3 + i) * 0.08;
+          trailPositions[i * 3 + 1] = y - Math.sin(angle) * back + Math.cos(elapsed * 2.5 + i) * 0.08;
+          trailPositions[i * 3 + 2] = z - 0.1;
+        }
+        trailAttr.needsUpdate = true;
+      };
+    } else if (preset === "butterfly") {
+      const wingShape = new THREE.Shape();
+      wingShape.moveTo(0, 0);
+      wingShape.bezierCurveTo(0.65, 0.85, 1.45, 0.7, 1.15, 0.05);
+      wingShape.bezierCurveTo(1.3, -0.45, 0.65, -0.85, 0, -0.15);
+      const wingGeo = new THREE.ShapeGeometry(wingShape, 8);
+      const bodyGeo = new THREE.CylinderGeometry(0.05, 0.04, 0.8, 6);
+      bodyGeo.rotateX(Math.PI / 2);
+      const bodyMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.9 });
+      disposables.push(wingGeo, bodyGeo, bodyMat);
+
+      const palette = [0x38bdf8, 0xc084fc, 0xf472b6, 0x34d399, 0xfbbf24];
+      const butterflies = Array.from({ length: 6 }, (_, i) => {
+        const g = new THREE.Group();
+        const wMat = new THREE.MeshBasicMaterial({
+          color: palette[i % palette.length],
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.82,
+        });
+        disposables.push(wMat);
+        const leftWing = new THREE.Mesh(wingGeo, wMat);
+        const rightWing = new THREE.Mesh(wingGeo, wMat);
+        rightWing.scale.x = -1;
+        const body = new THREE.Mesh(bodyGeo, bodyMat);
+        g.add(leftWing, rightWing, body);
+        g.scale.setScalar(i === 0 ? 1.35 : 0.72 + (i % 3) * 0.18);
+        root.add(g);
+        return {
+          group: g,
+          leftWing,
+          rightWing,
+          phase: i * 1.15,
+          radiusX: i === 0 ? 4.8 : 6.2 + (i % 2) * 2.1,
+          radiusY: i === 0 ? 2.6 : 3.2 + (i % 3) * 0.8,
+          speed: i === 0 ? 0.55 : 0.42 + i * 0.07,
+        };
+      });
+
+      stepScene = (elapsed) => {
+        for (const bf of butterflies) {
+          const a = elapsed * bf.speed + bf.phase;
+          const x = Math.sin(a) * bf.radiusX;
+          const y = Math.sin(a * 2) * bf.radiusY * 0.55;
+          const z = Math.cos(a) * 2.2;
+          bf.group.position.set(x, y, z);
+          bf.group.rotation.y = Math.cos(a) * 0.5;
+          bf.group.rotation.x = 0.45 + Math.sin(a * 2) * 0.2;
+          bf.group.rotation.z = -Math.cos(a) * 0.25;
+          const flap = Math.sin(elapsed * 7.5 + bf.phase) * 0.95;
+          bf.leftWing.rotation.y = flap;
+          bf.rightWing.rotation.y = -flap;
+        }
+      };
     } else {
       // shapeshift
       const outerGeo = new THREE.IcosahedronGeometry(3.4, 2);
@@ -289,7 +517,7 @@ export function PlayModeThreeBackground({ preset, className }: PlayModeThreeBack
     };
 
     const render = (now = 0) => {
-      if (!visible || document.hidden) {
+      if (!visible || document.hidden || pausedRef.current) {
         frameId = 0;
         return;
       }
@@ -323,9 +551,17 @@ export function PlayModeThreeBackground({ preset, className }: PlayModeThreeBack
 
     window.addEventListener("resize", handleResize);
     document.addEventListener("visibilitychange", handleVisibilityChange);
-    render();
+    resumeRef.current = () => {
+      if (visible && !document.hidden && !pausedRef.current && !frameId) {
+        frameId = requestAnimationFrame(render);
+      }
+    };
+    stepScene(t);
+    renderer.render(scene, camera);
+    if (!pausedRef.current) frameId = requestAnimationFrame(render);
 
     return () => {
+      resumeRef.current = null;
       observer.disconnect();
       cancelAnimationFrame(frameId);
       window.removeEventListener("resize", handleResize);
@@ -335,6 +571,10 @@ export function PlayModeThreeBackground({ preset, className }: PlayModeThreeBack
       renderer.domElement.parentNode?.removeChild(renderer.domElement);
     };
   }, [preset]);
+
+  useEffect(() => {
+    if (!paused) resumeRef.current?.();
+  }, [paused]);
 
   return (
     <div

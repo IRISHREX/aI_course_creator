@@ -4,10 +4,14 @@ import { cn } from "@/lib/utils";
 
 type ThreeParticleBackgroundProps = {
   className?: string;
+  paused?: boolean;
 };
 
-export function ThreeParticleBackground({ className }: ThreeParticleBackgroundProps) {
+export function ThreeParticleBackground({ className, paused = false }: ThreeParticleBackgroundProps) {
   const mountRef = useRef<HTMLDivElement>(null);
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
+  const resumeRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     const mount = mountRef.current;
@@ -97,7 +101,7 @@ export function ThreeParticleBackground({ className }: ThreeParticleBackgroundPr
     };
 
     const render = (now = 0) => {
-      if (!visible || document.hidden) {
+      if (!visible || document.hidden || pausedRef.current) {
         frameId = 0;
         return;
       }
@@ -159,9 +163,16 @@ export function ThreeParticleBackground({ className }: ThreeParticleBackgroundPr
     document.addEventListener("mousemove", handleMouseMove, { passive: true });
     window.addEventListener("resize", handleResize);
     document.addEventListener("visibilitychange", handleVisibilityChange);
-    render();
+    resumeRef.current = () => {
+      if (visible && !document.hidden && !pausedRef.current && !frameId) {
+        frameId = requestAnimationFrame(render);
+      }
+    };
+    renderer.render(scene, camera);
+    if (!pausedRef.current) frameId = requestAnimationFrame(render);
 
     return () => {
+      resumeRef.current = null;
       observer.disconnect();
       cancelAnimationFrame(frameId);
       document.removeEventListener("mousemove", handleMouseMove);
@@ -175,6 +186,10 @@ export function ThreeParticleBackground({ className }: ThreeParticleBackgroundPr
       renderer.domElement.parentNode?.removeChild(renderer.domElement);
     };
   }, []);
+
+  useEffect(() => {
+    if (!paused) resumeRef.current?.();
+  }, [paused]);
 
   return (
     <div

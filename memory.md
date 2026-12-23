@@ -163,3 +163,11 @@
   2. Added `PlayModeThreeBackground.tsx` with centered `molecules`, `explosion`, `dna`, and `shapeshift` Three.js scenes, plus `random` auto-cycling and existing `terrain`/`particles`/`orbit` styles.
   3. Compacted `CourseReader.tsx` top bar (removed 3 duplicate language selects, grouped 3D Video Background, Pro Letter Transitions, Audio/Language, and Lesson Tools into a Settings popover).
   4. Added `typewriter`, `slide-left`, `slide-right`, and `scale-pop` transitions in `ProReaderView.tsx` with `auto` (round-robin), `jumble`, and `single` modes.
+
+## Memory Entry — Music Shuffle/Loop/Pause Sync & Scenic 3D Backgrounds
+- **Requester**: sohel
+- **State**: completed
+- **Steps**:
+  1. Restored `BackgroundMusicControl` to `<header>` so `<audio>` never unmounts on popover close, added Shuffle mode for multi-track playlists, loop-from-beginning on track end, and pause/resume sync with `speechState === "playing"`.
+  2. Added `ocean`, `birds`, `aeroplane` (bottom-left to top-right), and `butterfly` Three.js scenes to `PlayModeThreeBackground.tsx`, `appSettings.ts`, and `CourseReader.tsx`.
+  3. Added `paused` prop to `PlayModeThreeBackground`, `LessonTerrainBackground`, `ThreeParticleBackground`, and `ThreePageBackground` so 3D backgrounds pause immediately when reading is paused/stopped.

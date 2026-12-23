@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 
 type LessonTerrainBackgroundProps = {
   className?: string;
+  paused?: boolean;
 };
 
 function terrainHeight(x: number, y: number) {
@@ -16,8 +17,11 @@ function terrainHeight(x: number, y: number) {
   );
 }
 
-export function LessonTerrainBackground({ className }: LessonTerrainBackgroundProps) {
+export function LessonTerrainBackground({ className, paused = false }: LessonTerrainBackgroundProps) {
   const mountRef = useRef<HTMLDivElement>(null);
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
+  const resumeRef = useRef<(() => void) | null>(null);
   const { theme } = useTheme();
   const palette = useMemo(() => {
     if (theme === "dark") return { fog: 0x05070f, colors: [0xffffff] };
@@ -102,7 +106,7 @@ export function LessonTerrainBackground({ className }: LessonTerrainBackgroundPr
     };
 
     const animate = (nowMsec: number) => {
-      if (document.hidden) {
+      if (document.hidden || pausedRef.current) {
         frameId = 0;
         return;
       }
@@ -142,9 +146,17 @@ export function LessonTerrainBackground({ className }: LessonTerrainBackgroundPr
 
     window.addEventListener("resize", handleResize);
     document.addEventListener("visibilitychange", handleVisibilityChange);
-    frameId = requestAnimationFrame(animate);
+    resumeRef.current = () => {
+      if (!document.hidden && !pausedRef.current && !frameId) {
+        lastTimeMsec = null;
+        frameId = requestAnimationFrame(animate);
+      }
+    };
+    renderer.render(scene, camera);
+    if (!pausedRef.current) frameId = requestAnimationFrame(animate);
 
     return () => {
+      resumeRef.current = null;
       observer.disconnect();
       cancelAnimationFrame(frameId);
       window.removeEventListener("resize", handleResize);
@@ -166,6 +178,10 @@ export function LessonTerrainBackground({ className }: LessonTerrainBackgroundPr
       renderer.domElement.parentNode?.removeChild(renderer.domElement);
     };
   }, [palette, theme]);
+
+  useEffect(() => {
+    if (!paused) resumeRef.current?.();
+  }, [paused]);
 
   return (
     <div
