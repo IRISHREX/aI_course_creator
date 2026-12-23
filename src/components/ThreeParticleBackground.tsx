@@ -11,31 +11,30 @@ export function ThreeParticleBackground({ className }: ThreeParticleBackgroundPr
 
   useEffect(() => {
     const mount = mountRef.current;
-
     if (!mount) return;
 
     let mousePos = { x: 0.5, y: 0.5 };
     let phase = 0;
     let frameId = 0;
     let visible = true;
-    const tempVec = new THREE.Vector3();
+    let lastFrameTime = 0;
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(
       95,
-      mount.clientWidth / mount.clientHeight,
+      Math.max(1, mount.clientWidth) / Math.max(1, mount.clientHeight),
       0.1,
       1000,
     );
     camera.position.z = 30;
 
-    const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: false, powerPreference: "low-power" });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
     renderer.setSize(mount.clientWidth, mount.clientHeight);
     renderer.domElement.className = "h-full w-full";
     mount.appendChild(renderer.domElement);
 
-    const boxSize = 0.2;
+    const boxSize = 0.22;
     const geometry = new THREE.BoxGeometry(boxSize, boxSize, boxSize);
     const material = new THREE.MeshBasicMaterial({
       transparent: true,
@@ -44,45 +43,50 @@ export function ThreeParticleBackground({ className }: ThreeParticleBackgroundPr
       side: THREE.DoubleSide,
     });
 
-    const pitchSegments = 40;
-    const elevationSegments = 18;
-    const particles = pitchSegments * elevationSegments;
-    const side = Math.pow(particles, 1 / 3);
+    const pitchSegments = 32;
+    const elevationSegments = 14;
+    const total = pitchSegments * elevationSegments;
+    const side = Math.pow(total, 1 / 3);
     const radius = 16;
-    const parentContainer = new THREE.Object3D();
-    scene.add(parentContainer);
+
+    const instanced = new THREE.InstancedMesh(geometry, material, total);
+    instanced.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    scene.add(instanced);
 
     const posInBox = (place: number) => ((place / side) - 0.5) * radius * 1.2;
+    const positions = new Float32Array(total * 3);
+    const velocities = new Float32Array(total * 3);
+    const destA = new Float32Array(total * 3);
+    const destB = new Float32Array(total * 3);
 
+    let idx = 0;
     for (let p = 0; p < pitchSegments; p += 1) {
       const pitch = (Math.PI * 2 * p) / pitchSegments;
-
       for (let e = 0; e < elevationSegments; e += 1) {
         const elevation = Math.PI * (e / elevationSegments - 0.5);
-        const particle = new THREE.Mesh(geometry, material);
-        parentContainer.add(particle);
+        const i3 = idx * 3;
+        destA[i3] = Math.cos(pitch) * Math.cos(elevation) * radius;
+        destA[i3 + 1] = Math.sin(elevation) * radius;
+        destA[i3 + 2] = Math.sin(pitch) * Math.cos(elevation) * radius;
 
-        const dest = new THREE.Vector3();
-        dest.z = Math.sin(pitch) * Math.cos(elevation) * radius;
-        dest.x = Math.cos(pitch) * Math.cos(elevation) * radius;
-        dest.y = Math.sin(elevation) * radius;
-
-        const index = parentContainer.children.length;
-        particle.position.x = posInBox(index % side);
-        particle.position.y = posInBox(Math.floor(index / side) % side);
-        particle.position.z = posInBox(Math.floor(index / Math.pow(side, 2)) % side);
-        particle.userData = {
-          dests: [dest, particle.position.clone()],
-          speed: new THREE.Vector3(),
-        };
+        const bx = posInBox(idx % side);
+        const by = posInBox(Math.floor(idx / side) % side);
+        const bz = posInBox(Math.floor(idx / (side * side)) % side);
+        destB[i3] = bx;
+        destB[i3 + 1] = by;
+        destB[i3 + 2] = bz;
+        positions[i3] = bx;
+        positions[i3 + 1] = by;
+        positions[i3 + 2] = bz;
+        idx += 1;
       }
     }
 
+    const dummy = new THREE.Object3D();
+
     const handleMouseMove = (event: MouseEvent) => {
-      mousePos = {
-        x: event.clientX / window.innerWidth,
-        y: event.clientY / window.innerHeight,
-      };
+      mousePos.x = event.clientX / window.innerWidth;
+      mousePos.y = event.clientY / window.innerHeight;
     };
 
     const handleResize = () => {
@@ -92,32 +96,44 @@ export function ThreeParticleBackground({ className }: ThreeParticleBackgroundPr
       renderer.setSize(mount.clientWidth, mount.clientHeight);
     };
 
-    const render = () => {
+    const render = (now = 0) => {
       if (!visible || document.hidden) {
         frameId = 0;
         return;
       }
+      frameId = requestAnimationFrame(render);
+      if (now - lastFrameTime < 33) return;
+      lastFrameTime = now;
 
-      phase += 0.002;
-      const phaseIndex = Math.floor(phase) % 2;
+      phase += 0.004;
+      const useA = Math.floor(phase) % 2 === 0;
+      const dest = useA ? destA : destB;
 
-      for (let i = 0, l = parentContainer.children.length; i < l; i += 1) {
-        const particle = parentContainer.children[i];
-        const dest = particle.userData.dests[phaseIndex];
-        const diff = tempVec.copy(dest).sub(particle.position);
+      for (let i = 0; i < total; i += 1) {
+        const i3 = i * 3;
+        const dx = dest[i3] - positions[i3];
+        const dy = dest[i3 + 1] - positions[i3 + 1];
+        const dz = dest[i3 + 2] - positions[i3 + 2];
 
-        particle.userData.speed.divideScalar(1.02);
-        particle.userData.speed.add(diff.divideScalar(400));
-        particle.position.add(particle.userData.speed);
-        particle.lookAt(dest);
+        velocities[i3] = velocities[i3] / 1.04 + dx / 220;
+        velocities[i3 + 1] = velocities[i3 + 1] / 1.04 + dy / 220;
+        velocities[i3 + 2] = velocities[i3 + 2] / 1.04 + dz / 220;
+
+        positions[i3] += velocities[i3];
+        positions[i3 + 1] += velocities[i3 + 1];
+        positions[i3 + 2] += velocities[i3 + 2];
+
+        dummy.position.set(positions[i3], positions[i3 + 1], positions[i3 + 2]);
+        dummy.updateMatrix();
+        instanced.setMatrixAt(i, dummy.matrix);
       }
+      instanced.instanceMatrix.needsUpdate = true;
 
-      parentContainer.rotation.y = phase * 3;
-      parentContainer.rotation.x = (mousePos.y - 0.5) * Math.PI;
-      parentContainer.rotation.z = (mousePos.x - 0.5) * Math.PI;
+      instanced.rotation.y = phase * 3;
+      instanced.rotation.x = (mousePos.y - 0.5) * Math.PI * 0.65;
+      instanced.rotation.z = (mousePos.x - 0.5) * Math.PI * 0.65;
 
       renderer.render(scene, camera);
-      frameId = requestAnimationFrame(render);
     };
 
     const observer = new IntersectionObserver(([entry]) => {
@@ -140,7 +156,7 @@ export function ThreeParticleBackground({ className }: ThreeParticleBackgroundPr
       }
     };
 
-    document.addEventListener("mousemove", handleMouseMove);
+    document.addEventListener("mousemove", handleMouseMove, { passive: true });
     window.addEventListener("resize", handleResize);
     document.addEventListener("visibilitychange", handleVisibilityChange);
     render();
@@ -152,21 +168,10 @@ export function ThreeParticleBackground({ className }: ThreeParticleBackgroundPr
       window.removeEventListener("resize", handleResize);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
 
-      if (typeof geometry.dispose === "function") {
-        geometry.dispose();
-      }
-
-      if (typeof material.dispose === "function") {
-        material.dispose();
-      }
-
-      if (typeof renderer.dispose === "function") {
-        renderer.dispose();
-      } else {
-        const gl = renderer.getContext?.();
-        gl?.getExtension?.("WEBGL_lose_context")?.loseContext?.();
-      }
-
+      geometry.dispose();
+      material.dispose();
+      instanced.dispose();
+      renderer.dispose();
       renderer.domElement.parentNode?.removeChild(renderer.domElement);
     };
   }, []);

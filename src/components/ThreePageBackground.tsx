@@ -11,13 +11,14 @@ const ThreePageBackground = ({ className }: { className?: string }) => {
 
     let frame = 0;
     let visible = true;
+    let lastFrame = 0;
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 100);
     camera.position.z = 16;
 
-    const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: "low-power" });
+    const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: false, powerPreference: "low-power" });
     renderer.setClearColor(0x000000, 0);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
     container.appendChild(renderer.domElement);
 
     const group = new THREE.Group();
@@ -65,16 +66,18 @@ const ThreePageBackground = ({ className }: { className?: string }) => {
       renderer.setSize(width, height, false);
     };
 
-    const render = () => {
+    const render = (now = 0) => {
       if (!visible || document.hidden) return;
-      group.rotation.y += 0.0018;
-      group.rotation.z += 0.0008;
-      rings.forEach((ring, index) => {
-        ring.rotation.z += 0.001 * (index + 1);
-      });
-      dots.rotation.y -= 0.0009;
-      renderer.render(scene, camera);
       frame = requestAnimationFrame(render);
+      if (now - lastFrame < 33) return;
+      lastFrame = now;
+      group.rotation.y += 0.0032;
+      group.rotation.z += 0.0014;
+      rings.forEach((ring, index) => {
+        ring.rotation.z += 0.0018 * (index + 1);
+      });
+      dots.rotation.y -= 0.0016;
+      renderer.render(scene, camera);
     };
 
     const observer = new IntersectionObserver(([entry]) => {

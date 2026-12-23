@@ -799,9 +799,9 @@ export default function TopicPage() {
       <div style={{ fontSize: `${readerZoom}%` }} dir={displayTopic.dir}>
         <motion.div
           key={pageIdx}
-          initial={{ opacity: 0, x: pageTurnDirection === "next" ? 30 : -30, rotateY: pageTurnDirection === "next" ? -10 : 10 }}
-          animate={{ opacity: 1, x: 0, rotateY: 0 }}
-          transition={{ duration: 0.35, ease: "easeOut" }}
+          initial={{ opacity: 0, x: pageTurnDirection === "next" ? 18 : -18 }}
+          animate={{ opacity: 1, x: 0 }}
+          transition={{ duration: 0.22, ease: "easeOut" }}
           className="space-y-5"
         >
           {currentPage && (() => {

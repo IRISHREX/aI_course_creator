@@ -33,9 +33,9 @@ export function LessonTerrainBackground({ className }: LessonTerrainBackgroundPr
     let frameId = 0;
     let lastTimeMsec: number | null = null;
 
-    const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+    const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: false, powerPreference: "low-power" });
     renderer.setClearColor?.(palette.fog, 0);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
     renderer.setSize(mount.clientWidth, mount.clientHeight);
     renderer.domElement.className = "h-full w-full";
     mount.appendChild(renderer.domElement);
@@ -63,7 +63,7 @@ export function LessonTerrainBackground({ className }: LessonTerrainBackgroundPr
     fillLight.position.set(-0.5, -0.5, -2);
     scene.add(fillLight);
 
-    const geometry = new THREE.PlaneGeometry(20, 20, 64, 64);
+    const geometry = new THREE.PlaneGeometry(20, 20, 36, 36);
     const positionAttribute = geometry.attributes.position as THREE.BufferAttribute;
     const lookTarget = new THREE.Vector3(0, 1, 0);
 
@@ -108,12 +108,14 @@ export function LessonTerrainBackground({ className }: LessonTerrainBackgroundPr
       }
 
       frameId = requestAnimationFrame(animate);
-      lastTimeMsec = lastTimeMsec || nowMsec - 1000 / 60;
-      const deltaMsec = Math.min(200, nowMsec - lastTimeMsec);
+      lastTimeMsec = lastTimeMsec || nowMsec - 1000 / 30;
+      const deltaMsec = nowMsec - lastTimeMsec;
+      if (deltaMsec < 33) return;
+      const clampedDelta = Math.min(200, deltaMsec);
       lastTimeMsec = nowMsec;
 
       meshes.forEach(({ mesh }, index) => {
-        mesh.rotation.z += (index === 0 ? 0.2 : -0.14) * (deltaMsec / 1000);
+        mesh.rotation.z += (index === 0 ? 0.2 : -0.14) * (clampedDelta / 1000);
       });
 
       renderer.render(scene, camera);

@@ -1,7 +1,17 @@
 import { useEffect, useState } from "react";
 
 export type ThreePositionPreset = "left" | "right" | "top" | "bottom" | "custom";
-export type LessonVisualStyle = "terrain" | "particles" | "orbit";
+export type LessonVisualStyle =
+  | "terrain"
+  | "particles"
+  | "orbit"
+  | "molecules"
+  | "explosion"
+  | "dna"
+  | "shapeshift"
+  | "random";
+export type ProTransitionId = "typewriter" | "slide-left" | "slide-right" | "scale-pop";
+export type ProTransitionMode = "auto" | "jumble" | "single";
 
 export type AppSettings = {
   profile: {
@@ -41,6 +51,8 @@ export type CourseSettings = {
   lessonVisualStyle: LessonVisualStyle;
   lessonSoundsEnabled: boolean;
   quizEnhanced: boolean;
+  proTransitionMode?: ProTransitionMode;
+  proTransitions?: ProTransitionId[];
 };
 
 const APP_SETTINGS_KEY = "signal.admin.settings";
@@ -85,6 +97,8 @@ export const DEFAULT_COURSE_SETTINGS: CourseSettings = {
   lessonVisualStyle: "terrain",
   lessonSoundsEnabled: true,
   quizEnhanced: true,
+  proTransitionMode: "auto",
+  proTransitions: ["typewriter", "slide-left", "slide-right", "scale-pop"],
 };
 
 function mergeAppSettings(value: Partial<AppSettings>): AppSettings {

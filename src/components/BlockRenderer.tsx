@@ -1,6 +1,6 @@
 import { motion } from "framer-motion";
 import { Sparkles, Copy, Check } from "lucide-react";
-import { useState } from "react";
+import { memo, useState } from "react";
 import { MermaidDiagram } from "./Mindmap";
 import { Bar, BarChart, CartesianGrid, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis, Cell } from "recharts";
 import { BlockMath, InlineMath } from "react-katex";
@@ -272,7 +272,7 @@ function CodeBlock({ language, value, caption }: { language: string; value: stri
   );
 }
 
-export function BlockRenderer({ block, wordOffset = 0, activeWordIndex, onWordClick, isAdmin = false, onRepairFlowchart, onManualFixFlowchart }: Props) {
+export const BlockRenderer = memo(function BlockRenderer({ block, wordOffset = 0, activeWordIndex, onWordClick, isAdmin = false, onRepairFlowchart, onManualFixFlowchart }: Props) {
   const b = block;
   if (!b) return null;
 
@@ -471,4 +471,19 @@ export function BlockRenderer({ block, wordOffset = 0, activeWordIndex, onWordCl
   }
 
   return null;
-}
+}, (prev, next) => {
+  if (
+    prev.block !== next.block ||
+    prev.wordOffset !== next.wordOffset ||
+    prev.isAdmin !== next.isAdmin
+  ) {
+    return false;
+  }
+  if (prev.activeWordIndex === next.activeWordIndex) return true;
+  const words = countWords(blockToText(next.block));
+  const start = next.wordOffset ?? 0;
+  const end = start + words;
+  const prevIn = prev.activeWordIndex != null && prev.activeWordIndex >= start && prev.activeWordIndex < end;
+  const nextIn = next.activeWordIndex != null && next.activeWordIndex >= start && next.activeWordIndex < end;
+  return !prevIn && !nextIn;
+});

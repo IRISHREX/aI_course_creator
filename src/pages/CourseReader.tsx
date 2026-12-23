@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { ArrowLeft, AudioLines, BookOpen, FastForward, FileText, Gauge, Languages, ListTree, Maximize2, Minimize2, MonitorOff, MonitorPlay, Orbit, Pause, Play, Rewind, RotateCcw, Settings2, Share2, SkipBack, SkipForward, Sparkles, Square } from "lucide-react";
+import { ArrowLeft, Atom, AudioLines, BookOpen, Dna, FastForward, FileText, Flame, Gauge, Languages, ListTree, Maximize2, Minimize2, MonitorOff, MonitorPlay, Orbit, Pause, Play, Rewind, RotateCcw, Settings2, Shapes, Share2, Shuffle, SkipBack, SkipForward, Sparkles, Square } from "lucide-react";
 import { toast } from "sonner";
 import { backendApi } from "@/integrations/api/client";
 import { Button } from "@/components/ui/button";
@@ -20,17 +20,33 @@ import { SphericalLoader } from "@/components/SphericalLoader";
 import { LessonTerrainBackground } from "@/components/LessonTerrainBackground";
 import { ThreeParticleBackground } from "@/components/ThreeParticleBackground";
 import ThreePageBackground from "@/components/ThreePageBackground";
+import { PlayModeThreeBackground } from "@/components/PlayModeThreeBackground";
 import { VoiceSettingsPopover } from "@/components/VoiceSettingsPopover";
 import { BackgroundMusicControl } from "@/components/BackgroundMusicControl";
 import { playLessonSound } from "@/lib/lessonExperience";
 import { useVoicePrefs, useSpeechVoices, pickVoice } from "@/lib/voicePrefs";
-import { useCourseSettings, type LessonVisualStyle } from "@/lib/appSettings";
+import { useCourseSettings, type LessonVisualStyle, type ProTransitionId, type ProTransitionMode } from "@/lib/appSettings";
 import { hasPresentation, type PresentationSlide } from "@/lib/lessonPresentation";
 import { languageByCode, normalizeTranslations } from "@/lib/lessonLanguages";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 type TopicWithMindmap = Topic;
 type SpeechState = "idle" | "playing" | "paused";
+const ALL_PRO_TRANSITIONS: Array<{ id: ProTransitionId; label: string }> = [
+  { id: "typewriter", label: "Typewriter" },
+  { id: "slide-left", label: "From Left" },
+  { id: "slide-right", label: "From Right" },
+  { id: "scale-pop", label: "Scale Pop" },
+];
+const RANDOM_THREE_PRESETS: Array<Exclude<LessonVisualStyle, "random">> = [
+  "molecules",
+  "explosion",
+  "dna",
+  "shapeshift",
+  "orbit",
+  "particles",
+  "terrain",
+];
 const READER_VOICE_KEY = "signal-reader-voice";
 
 function lessonText(topic: TopicWithMindmap) {
@@ -333,11 +349,68 @@ export default function CourseReader() {
   const readText = current ? [customEntry, current.narration].filter(Boolean).join(". ") : "";
   const supported = typeof window !== "undefined" && "speechSynthesis" in window;
   const selectedVoice = useMemo(() => pickVoice(voices, prefs, effectiveLang), [effectiveLang, prefs, voices]);
-  const readerBackground = courseSettings.lessonGraphicsEnabled ? (
-    courseSettings.lessonVisualStyle === "particles" ? <ThreeParticleBackground className="fixed opacity-40" /> :
-    courseSettings.lessonVisualStyle === "orbit" ? <ThreePageBackground className="fixed opacity-55" /> :
-    <LessonTerrainBackground className="fixed opacity-35" />
-  ) : null;
+  const [randomBgIdx, setRandomBgIdx] = useState(0);
+
+  useEffect(() => {
+    if (!courseSettings.lessonGraphicsEnabled || courseSettings.lessonVisualStyle !== "random") return;
+    const id = window.setInterval(() => {
+      setRandomBgIdx((prev) => (prev + 1) % RANDOM_THREE_PRESETS.length);
+    }, 20000);
+    return () => window.clearInterval(id);
+  }, [courseSettings.lessonGraphicsEnabled, courseSettings.lessonVisualStyle]);
+
+  useEffect(() => {
+    if (courseSettings.lessonVisualStyle === "random") {
+      setRandomBgIdx((prev) => (prev + 1) % RANDOM_THREE_PRESETS.length);
+    }
+  }, [courseSettings.lessonVisualStyle, slideIndex]);
+
+  const effectiveVisualStyle: Exclude<LessonVisualStyle, "random"> =
+    courseSettings.lessonVisualStyle === "random"
+      ? RANDOM_THREE_PRESETS[randomBgIdx % RANDOM_THREE_PRESETS.length]
+      : courseSettings.lessonVisualStyle;
+
+  const readerBackground = useMemo(() => {
+    if (!courseSettings.lessonGraphicsEnabled) return null;
+    if (
+      effectiveVisualStyle === "molecules" ||
+      effectiveVisualStyle === "explosion" ||
+      effectiveVisualStyle === "dna" ||
+      effectiveVisualStyle === "shapeshift"
+    ) {
+      return <PlayModeThreeBackground preset={effectiveVisualStyle} className="fixed opacity-75" />;
+    }
+    if (effectiveVisualStyle === "particles") return <ThreeParticleBackground className="fixed opacity-55" />;
+    if (effectiveVisualStyle === "orbit") return <ThreePageBackground className="fixed opacity-70" />;
+    return <LessonTerrainBackground className="fixed opacity-45" />;
+  }, [courseSettings.lessonGraphicsEnabled, effectiveVisualStyle]);
+
+  const proTransitionMode: ProTransitionMode = courseSettings.proTransitionMode || "auto";
+  const selectedProTransitions: ProTransitionId[] =
+    courseSettings.proTransitions && courseSettings.proTransitions.length > 0
+      ? courseSettings.proTransitions
+      : ["typewriter", "slide-left", "slide-right", "scale-pop"];
+
+  const toggleProTransition = (id: ProTransitionId) => {
+    const exists = selectedProTransitions.includes(id);
+    if (exists && selectedProTransitions.length === 1) return;
+    const next = exists
+      ? selectedProTransitions.filter((item) => item !== id)
+      : [...selectedProTransitions, id];
+    setCourseSettingsValue({ ...courseSettings, proTransitions: next });
+  };
+
+  const activeProTransition: ProTransitionId = useMemo(() => {
+    const idx = Math.max(0, activeItem) + slideIndex;
+    if (proTransitionMode === "auto") {
+      return ALL_PRO_TRANSITIONS[idx % ALL_PRO_TRANSITIONS.length].id;
+    }
+    if (proTransitionMode === "jumble") {
+      const pool = selectedProTransitions;
+      return pool[(idx * 7 + slideIndex * 3) % pool.length];
+    }
+    return selectedProTransitions[0] || "typewriter";
+  }, [activeItem, proTransitionMode, selectedProTransitions, slideIndex]);
 
   const updateVisualStyle = (lessonVisualStyle: LessonVisualStyle) => {
     setCourseSettingsValue({ ...courseSettings, lessonGraphicsEnabled: true, lessonVisualStyle });
@@ -1159,71 +1232,7 @@ export default function CourseReader() {
           </div>
         </div>
 
-        <div className="flex items-center gap-1 sm:gap-2">
-          {availableLanguages.length > 1 && (
-            <Select
-              value={selectedLang}
-              onValueChange={(val) => {
-                const wasPlaying = speechState === "playing";
-                stopReading();
-                setSelectedLang(val);
-                if (wasPlaying) setPendingRead(true);
-              }}
-            >
-              <SelectTrigger className="h-8 w-auto min-w-[105px] gap-1.5 rounded-full border-white/15 bg-white/5 px-2.5 text-xs text-white">
-                <Languages className="h-3.5 w-3.5 text-cyan-300" />
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent className="z-[130]">
-                {availableLanguages.map((lang) => (
-                  <SelectItem key={lang.code} value={lang.code}>
-                    {lang.label} - {lang.nativeLabel}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              const next = !aiVoiceEnabled;
-              setPrefs({ ...prefs, aiVoiceEnabled: next });
-              toast.success(next ? "AI Neural Voice enabled (S3 cached)" : "Switched to browser voice");
-            }}
-            className={`h-8 gap-1.5 rounded-full border px-3 text-xs font-medium transition ${
-              aiVoiceEnabled
-                ? "border-emerald-400/50 bg-emerald-400/15 text-emerald-200"
-                : "border-white/15 bg-white/5 text-white/70 hover:bg-white/10 hover:text-white"
-            }`}
-            title="AI Neural Voice (cached in S3, falls back to browser voice if offline)"
-          >
-            <AudioLines className="h-3.5 w-3.5" />
-            <span className="hidden md:inline">{aiVoiceEnabled ? "AI Voice" : "Browser Voice"}</span>
-          </Button>
-          {availableLanguages.length > 1 && (
-            <Select
-              value={selectedLang}
-              onValueChange={(val) => {
-                const wasPlaying = speechState === "playing";
-                stopReading();
-                setSelectedLang(val);
-                if (wasPlaying) setPendingRead(true);
-              }}
-            >
-              <SelectTrigger className="h-8 w-auto min-w-[105px] gap-1.5 rounded-full border-white/15 bg-white/5 px-2.5 text-xs text-white">
-                <Languages className="h-3.5 w-3.5 text-cyan-300" />
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent className="z-[130]">
-                {availableLanguages.map((lang) => (
-                  <SelectItem key={lang.code} value={lang.code}>
-                    {lang.label} - {lang.nativeLabel}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
+        <div className="flex items-center gap-1.5 sm:gap-2">
           <Button
             variant="ghost"
             size="sm"
@@ -1245,94 +1254,180 @@ export default function CourseReader() {
             <span className="hidden sm:inline">Read Like a Pro</span>
             <span className="sm:hidden">Pro</span>
           </Button>
-          <div className="mr-1 hidden rounded-md border border-white/10 bg-white/5 px-3 py-1.5 font-mono text-xs text-white/70 sm:block">
+          <div className="hidden rounded-md border border-white/10 bg-white/5 px-2.5 py-1 font-mono text-xs text-white/70 sm:block">
             {slides.length ? `${String(slideIndex + 1).padStart(2, "0")} / ${String(slides.length).padStart(2, "0")}` : "00 / 00"}
           </div>
-          <Button variant="ghost" size="icon" className="text-white/70 hover:bg-white/10 hover:text-white" onClick={() => setSlidesOpen(true)} title="Slides" aria-label="Slides">
-            <ListTree className="h-4 w-4" />
-          </Button>
-          <Button variant="ghost" size="icon" className="hidden text-white/70 hover:bg-white/10 hover:text-white sm:inline-flex" onClick={() => setContentOpen(true)} title="Slide content" aria-label="Slide content">
-            <FileText className="h-4 w-4" />
-          </Button>
-          {current?.topicSlug && (
-            <Button asChild variant="ghost" size="icon" className="hidden text-white/70 hover:bg-white/10 hover:text-white md:inline-flex" title="Open lesson" aria-label="Open lesson">
-              <Link to={`/course/${course.slug}/topic/${current.topicSlug}`}><BookOpen className="h-4 w-4" /></Link>
-            </Button>
-          )}
-          <VoiceSettingsPopover contentClassName="z-[130]" triggerClassName="text-white/70 hover:bg-white/10 hover:text-white" />
-          <BackgroundMusicControl active />
-          {availableLanguages.length > 1 && (
-            <Select
-              value={selectedLang}
-              onValueChange={(val) => {
-                const wasPlaying = speechState === "playing";
-                stopReading();
-                setSelectedLang(val);
-                if (wasPlaying) setPendingRead(true);
-              }}
-            >
-              <SelectTrigger className="h-8 w-auto min-w-[105px] gap-1.5 rounded-full border-white/15 bg-white/5 px-2.5 text-xs text-white">
-                <Languages className="h-3.5 w-3.5 text-cyan-300" />
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent className="z-[130]">
-                {availableLanguages.map((lang) => (
-                  <SelectItem key={lang.code} value={lang.code}>
-                    {lang.label} - {lang.nativeLabel}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
-          <Button
-            variant="ghost"
-            size="icon"
-            className="text-white/70 hover:bg-white/10 hover:text-white"
-            onClick={shareLesson}
-            title="Share lesson"
-            aria-label="Share lesson"
-          >
-            <Share2 className="h-4 w-4" />
-          </Button>
 
           <Popover>
             <PopoverTrigger asChild>
               <Button
                 variant="ghost"
                 size="icon"
-                className={courseSettings.lessonGraphicsEnabled ? "text-cyan-300 hover:bg-white/10" : "text-white/45 hover:bg-white/10"}
-                title="Presentation background"
-                aria-label="Presentation background"
+                className="h-8 w-8 rounded-full border border-white/15 bg-white/5 text-white/85 hover:bg-white/15 hover:text-white"
+                title="Player & video settings"
+                aria-label="Player & video settings"
               >
-                {courseSettings.lessonGraphicsEnabled ? <MonitorPlay className="h-4 w-4" /> : <MonitorOff className="h-4 w-4" />}
+                <Settings2 className="h-4 w-4" />
               </Button>
             </PopoverTrigger>
-            <PopoverContent className="z-[130] w-72" align="end">
-              <div className="space-y-3">
-                <div className="flex items-center justify-between gap-3">
-                  <Label className="text-xs">Animated background</Label>
-                  <Button type="button" size="sm" variant={courseSettings.lessonGraphicsEnabled ? "neon" : "outline"} onClick={() => setCourseSettingsValue({ ...courseSettings, lessonGraphicsEnabled: !courseSettings.lessonGraphicsEnabled })}>
+            <PopoverContent className="z-[130] max-h-[82vh] w-80 overflow-y-auto space-y-4 p-4" align="end">
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <Label className="text-xs font-semibold">3D Video Background</Label>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={courseSettings.lessonGraphicsEnabled ? "neon" : "outline"}
+                    className="h-7 px-2.5 text-xs"
+                    onClick={() => setCourseSettingsValue({ ...courseSettings, lessonGraphicsEnabled: !courseSettings.lessonGraphicsEnabled })}
+                  >
+                    {courseSettings.lessonGraphicsEnabled ? <MonitorPlay className="mr-1 h-3.5 w-3.5" /> : <MonitorOff className="mr-1 h-3.5 w-3.5" />}
                     {courseSettings.lessonGraphicsEnabled ? "On" : "Off"}
                   </Button>
                 </div>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-4 gap-1.5">
                   {[
+                    { value: "molecules" as const, label: "Molecules", icon: Atom },
+                    { value: "explosion" as const, label: "Explosion", icon: Flame },
+                    { value: "dna" as const, label: "DNA", icon: Dna },
+                    { value: "shapeshift" as const, label: "Morph", icon: Shapes },
                     { value: "terrain" as const, label: "Terrain", icon: Sparkles },
                     { value: "particles" as const, label: "Particles", icon: Settings2 },
                     { value: "orbit" as const, label: "Orbit", icon: Orbit },
+                    { value: "random" as const, label: "Random", icon: Shuffle },
                   ].map((option) => {
                     const Icon = option.icon;
+                    const active = courseSettings.lessonVisualStyle === option.value && courseSettings.lessonGraphicsEnabled;
                     return (
-                      <Button key={option.value} type="button" size="sm" variant={courseSettings.lessonVisualStyle === option.value && courseSettings.lessonGraphicsEnabled ? "hero" : "outline"} className="h-auto flex-col gap-1 py-2 text-[11px]" onClick={() => updateVisualStyle(option.value)}>
-                        <Icon className="h-4 w-4" />{option.label}
+                      <Button
+                        key={option.value}
+                        type="button"
+                        size="sm"
+                        variant={active ? "hero" : "outline"}
+                        className="h-auto flex-col gap-1 px-1 py-2 text-[10px]"
+                        onClick={() => updateVisualStyle(option.value)}
+                      >
+                        <Icon className="h-3.5 w-3.5" />
+                        {option.label}
                       </Button>
                     );
                   })}
                 </div>
               </div>
+
+              <div className="space-y-2 border-t border-border/50 pt-3">
+                <Label className="text-xs font-semibold">Pro Letter Transitions</Label>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {([
+                    { id: "auto", label: "Auto Cycle" },
+                    { id: "jumble", label: "Jumble" },
+                    { id: "single", label: "Single" },
+                  ] as const).map((m) => (
+                    <Button
+                      key={m.id}
+                      type="button"
+                      size="sm"
+                      variant={proTransitionMode === m.id ? "hero" : "outline"}
+                      className="h-7 px-2 text-[11px]"
+                      onClick={() => setCourseSettingsValue({ ...courseSettings, proTransitionMode: m.id })}
+                    >
+                      {m.label}
+                    </Button>
+                  ))}
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {ALL_PRO_TRANSITIONS.map((item) => {
+                    const isPicked = selectedProTransitions.includes(item.id);
+                    return (
+                      <Button
+                        key={item.id}
+                        type="button"
+                        size="sm"
+                        variant={isPicked ? "neon" : "outline"}
+                        className="h-7 justify-start px-2 text-[11px]"
+                        onClick={() => {
+                          if (proTransitionMode === "single") {
+                            setCourseSettingsValue({ ...courseSettings, proTransitions: [item.id] });
+                          } else {
+                            toggleProTransition(item.id);
+                          }
+                        }}
+                      >
+                        {item.label}
+                      </Button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-2 border-t border-border/50 pt-3">
+                <Label className="text-xs font-semibold">Audio & Language</Label>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button
+                    type="button"
+                    variant={aiVoiceEnabled ? "neon" : "outline"}
+                    size="sm"
+                    onClick={() => {
+                      const next = !aiVoiceEnabled;
+                      setPrefs({ ...prefs, aiVoiceEnabled: next });
+                      toast.success(next ? "AI Neural Voice enabled (S3 cached)" : "Switched to browser voice");
+                    }}
+                    className="h-8 gap-1.5 px-2.5 text-xs"
+                  >
+                    <AudioLines className="h-3.5 w-3.5" />
+                    {aiVoiceEnabled ? "AI Voice" : "Browser Voice"}
+                  </Button>
+                  <VoiceSettingsPopover contentClassName="z-[140]" triggerClassName="h-8 w-8 border border-border/60" />
+                  <BackgroundMusicControl active />
+                </div>
+                {availableLanguages.length > 1 && (
+                  <Select
+                    value={selectedLang}
+                    onValueChange={(val) => {
+                      const wasPlaying = speechState === "playing";
+                      stopReading();
+                      setSelectedLang(val);
+                      if (wasPlaying) setPendingRead(true);
+                    }}
+                  >
+                    <SelectTrigger className="h-8 w-full gap-1.5 text-xs">
+                      <Languages className="h-3.5 w-3.5 text-cyan-400" />
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent className="z-[140]">
+                      {availableLanguages.map((lang) => (
+                        <SelectItem key={lang.code} value={lang.code}>
+                          {lang.label} - {lang.nativeLabel}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              </div>
+
+              <div className="space-y-2 border-t border-border/50 pt-3">
+                <Label className="text-xs font-semibold">Lesson Tools</Label>
+                <div className="grid grid-cols-4 gap-1.5">
+                  <Button type="button" variant="outline" size="sm" className="h-auto flex-col gap-1 py-2 text-[10px]" onClick={() => setSlidesOpen(true)}>
+                    <ListTree className="h-3.5 w-3.5" />Slides
+                  </Button>
+                  <Button type="button" variant="outline" size="sm" className="h-auto flex-col gap-1 py-2 text-[10px]" onClick={() => setContentOpen(true)}>
+                    <FileText className="h-3.5 w-3.5" />Notes
+                  </Button>
+                  {current?.topicSlug && (
+                    <Button asChild variant="outline" size="sm" className="h-auto flex-col gap-1 py-2 text-[10px]">
+                      <Link to={`/course/${course.slug}/topic/${current.topicSlug}`}><BookOpen className="h-3.5 w-3.5" />Read</Link>
+                    </Button>
+                  )}
+                  <Button type="button" variant="outline" size="sm" className="h-auto flex-col gap-1 py-2 text-[10px]" onClick={shareLesson}>
+                    <Share2 className="h-3.5 w-3.5" />Share
+                  </Button>
+                </div>
+              </div>
             </PopoverContent>
           </Popover>
-          <Button variant="ghost" size="icon" className="text-white/70 hover:bg-white/10 hover:text-white" onClick={toggleFullscreen} title={isFullscreen ? "Exit fullscreen" : "Fullscreen"} aria-label={isFullscreen ? "Exit fullscreen" : "Fullscreen"}>
+
+          <Button variant="ghost" size="icon" className="h-8 w-8 text-white/70 hover:bg-white/10 hover:text-white" onClick={toggleFullscreen} title={isFullscreen ? "Exit fullscreen" : "Fullscreen"} aria-label={isFullscreen ? "Exit fullscreen" : "Fullscreen"}>
             {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
           </Button>
         </div>
@@ -1358,6 +1453,7 @@ export default function CourseReader() {
                         typedWordCount={typedWordCount}
                         isPlaying={speechState === "playing"}
                         lineKey={activeLineKey}
+                        transition={activeProTransition}
                         compact
                       />
                     </div>
@@ -1376,6 +1472,7 @@ export default function CourseReader() {
                   speechSpeed={speed}
                   isPlaying={speechState === "playing"}
                   lineKey={activeLineKey}
+                  transition={activeProTransition}
                 />
               )
             ) : (

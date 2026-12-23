@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import type { PresentationSlide } from "@/lib/lessonPresentation";
+import type { ProTransitionId } from "@/lib/appSettings";
 import { BlockRenderer } from "@/components/BlockRenderer";
 import { MermaidDiagram } from "@/components/Mindmap";
 
@@ -17,6 +18,7 @@ interface ProReaderViewProps {
   isPlaying: boolean;
   lineKey: string | number;
   compact?: boolean;
+  transition?: ProTransitionId;
 }
 
 const KEY_POINT_THEMES = [
@@ -53,7 +55,7 @@ function splitHeadingAndBody(line: string, slideTitle?: string): { heading?: str
   return { body: trimmed, isKeyPoint };
 }
 
-function renderStyledTypedText(text: string, themeIdx: number) {
+function renderStyledTypedText(text: string, themeIdx: number, highlightWordIdx?: number) {
   const tokens = text.split(/(\s+)/);
   const deepColor =
     themeIdx % 3 === 0
@@ -73,11 +75,13 @@ function renderStyledTypedText(text: string, themeIdx: number) {
         </span>
       );
     }
-    const accentClass =
-      currentWordIdx % 3 === 1
+    const isActive = typeof highlightWordIdx === "number" && currentWordIdx === highlightWordIdx;
+    const accentClass = isActive
+      ? "text-cyan-300 underline decoration-cyan-400/70 underline-offset-4"
+      : currentWordIdx % 3 === 1
         ? "text-amber-300"
         : currentWordIdx % 3 === 2
-          ? "text-cyan-300"
+          ? "text-cyan-200"
           : "text-white/95";
     return (
       <span key={idx} className={accentClass}>
@@ -87,7 +91,37 @@ function renderStyledTypedText(text: string, themeIdx: number) {
   });
 }
 
-export function ProReaderView({
+function getTransitionMotion(transition: ProTransitionId) {
+  switch (transition) {
+    case "slide-left":
+      return {
+        initial: { opacity: 0, x: -72 },
+        animate: { opacity: 1, x: 0 },
+        exit: { opacity: 0, x: 48 },
+      };
+    case "slide-right":
+      return {
+        initial: { opacity: 0, x: 72 },
+        animate: { opacity: 1, x: 0 },
+        exit: { opacity: 0, x: -48 },
+      };
+    case "scale-pop":
+      return {
+        initial: { opacity: 0, scale: 0.88, y: 16 },
+        animate: { opacity: 1, scale: 1, y: 0 },
+        exit: { opacity: 0, scale: 1.04, y: -12 },
+      };
+    case "typewriter":
+    default:
+      return {
+        initial: { opacity: 0, y: 20, scale: 0.98 },
+        animate: { opacity: 1, y: 0, scale: 1 },
+        exit: { opacity: 0, y: -16, scale: 0.98 },
+      };
+  }
+}
+
+export const ProReaderView = memo(function ProReaderView({
   slide,
   richBlock,
   forceKeyPoint = false,
@@ -100,6 +134,7 @@ export function ProReaderView({
   isPlaying,
   lineKey,
   compact = false,
+  transition = "typewriter",
 }: ProReaderViewProps) {
   const { heading, body, isKeyPoint: detectedKeyPoint } = splitHeadingAndBody(lineText, slideTitle);
   const isKeyPoint = forceKeyPoint || detectedKeyPoint;
@@ -109,23 +144,25 @@ export function ProReaderView({
     : bodyWords.length;
   const visibleWords = bodyWords.slice(0, visibleCount);
 
+  const isTypewriter = transition === "typewriter";
   const totalChars = lineText.length;
-  const [localChars, setLocalChars] = useState(1);
+  const [localChars, setLocalChars] = useState(2);
 
   useEffect(() => {
-    setLocalChars(1);
+    setLocalChars(2);
   }, [lineKey, lineText]);
 
   useEffect(() => {
-    if (!isPlaying || compact) return;
-    const stepMs = Math.max(28, Math.round(52 / Math.max(speechSpeed, 0.5)));
+    if (!isPlaying || compact || !isTypewriter) return;
+    // Lightweight ~13fps 2-char step avoids 35fps React re-render lag while staying smooth.
+    const stepMs = Math.max(58, Math.round(96 / Math.max(speechSpeed, 0.5)));
     const id = window.setInterval(() => {
-      setLocalChars((prev) => (prev < totalChars ? prev + 1 : prev));
+      setLocalChars((prev) => (prev < totalChars ? Math.min(totalChars, prev + 2) : prev));
     }, stepMs);
     return () => window.clearInterval(id);
-  }, [compact, isPlaying, lineKey, speechSpeed, totalChars]);
+  }, [compact, isPlaying, isTypewriter, lineKey, speechSpeed, totalChars]);
 
-  const charProgress = !compact
+  const charProgress = !compact && isTypewriter
     ? (isPlaying
         ? Math.max(1, Math.min(totalChars, Math.max(localChars, typeof typedCharCount === "number" ? typedCharCount : 1)))
         : totalChars)
@@ -137,7 +174,7 @@ export function ProReaderView({
   const visibleBodyChars = body
     ? (charProgress !== null
         ? body.slice(0, Math.max(0, charProgress - headingPrefixLen))
-        : visibleWords.join(" "))
+        : body)
     : "";
 
   const themeIdx = Math.abs(String(lineKey).split("").reduce((acc, c) => acc + c.charCodeAt(0), 0)) % KEY_POINT_THEMES.length;
@@ -147,42 +184,34 @@ export function ProReaderView({
   const hasDiagram = !hasRichBlock && Boolean(slide?.diagramCode);
   const hasImage = !hasRichBlock && Boolean(slide?.imageUrl);
   const hasRichMedia = !compact && (hasRichBlock || hasTable || hasVisualBlock || hasDiagram || hasImage);
+  const motionVariant = getTransitionMotion(transition);
 
   if (compact) {
     return (
       <AnimatePresence mode="wait">
         <motion.div
           key={lineKey}
-          initial={{ opacity: 0, y: 14 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -10 }}
-          transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
-          className="mx-auto max-w-4xl rounded-2xl border border-cyan-300/25 bg-black/75 px-5 py-3.5 text-center shadow-[0_18px_60px_rgba(0,0,0,0.75)] backdrop-blur-xl"
+          initial={motionVariant.initial}
+          animate={motionVariant.animate}
+          exit={motionVariant.exit}
+          transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+          className="mx-auto max-w-4xl rounded-2xl border border-cyan-300/25 bg-black/80 px-5 py-3.5 text-center shadow-[0_14px_40px_rgba(0,0,0,0.7)]"
         >
           {heading && (
-            <motion.div
-              key={`h-${lineKey}`}
-              initial={{ opacity: 0, scale: 1.1, filter: "blur(6px)" }}
-              animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
-              transition={{ duration: 0.38 }}
-              className="mb-1 inline-block bg-gradient-to-r from-cyan-200 via-white to-sky-300 bg-clip-text font-display text-lg font-extrabold tracking-wide text-transparent sm:text-xl"
-            >
+            <div className="mb-1 inline-block bg-gradient-to-r from-cyan-200 via-white to-sky-300 bg-clip-text font-display text-lg font-extrabold tracking-wide text-transparent sm:text-xl">
               {heading}
-            </motion.div>
+            </div>
           )}
           {bodyWords.length > 0 && (
             <p className="text-sm leading-relaxed text-white/90 sm:text-base">
-              {visibleWords.map((word, idx) => {
-                const isLatest = isPlaying && idx === visibleWords.length - 1;
+              {(isTypewriter ? visibleWords : bodyWords).map((word, idx) => {
+                const isLatest = isPlaying && idx === visibleCount - 1;
                 return (
-                  <motion.span
+                  <span
                     key={`${lineKey}-${idx}`}
-                    initial={{ opacity: 0, y: 4 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.14 }}
                     className={
                       isLatest
-                        ? "font-semibold text-cyan-300 drop-shadow-[0_0_12px_rgba(34,211,238,0.75)]"
+                        ? "font-semibold text-cyan-300"
                         : idx % 3 === 1
                           ? "text-amber-300"
                           : idx % 3 === 2
@@ -191,10 +220,10 @@ export function ProReaderView({
                     }
                   >
                     {word}{" "}
-                  </motion.span>
+                  </span>
                 );
               })}
-              {isPlaying && visibleCount < bodyWords.length && (
+              {isPlaying && isTypewriter && visibleCount < bodyWords.length && (
                 <span className="inline-block h-4 w-0.5 animate-pulse bg-cyan-300 align-middle" />
               )}
             </p>
@@ -204,11 +233,10 @@ export function ProReaderView({
     );
   }
 
-  return (
-    <div className="relative flex aspect-video w-full min-h-[500px] flex-col items-center justify-center overflow-hidden rounded-2xl border border-white/10 bg-[#070b12]/92 px-6 py-8 text-center shadow-[0_30px_120px_rgba(0,0,0,0.75)] sm:px-12 lg:px-16">
-      <div className="pointer-events-none absolute -left-24 -top-24 h-72 w-72 rounded-full bg-cyan-400/10 blur-3xl" />
-      <div className="pointer-events-none absolute -bottom-24 -right-24 h-80 w-80 rounded-full bg-indigo-500/10 blur-3xl" />
+  const activeBodyWordIdx = isPlaying && !isTypewriter ? Math.max(0, visibleCount - 1) : undefined;
 
+  return (
+    <div className="relative flex aspect-video w-full min-h-[500px] flex-col items-center justify-center overflow-hidden rounded-2xl border border-white/10 bg-[#070b12]/78 px-6 py-8 text-center shadow-[0_24px_80px_rgba(0,0,0,0.75)] sm:px-12 lg:px-16">
       {eyebrow && (
         <div className="mb-4 rounded-full border border-cyan-300/25 bg-cyan-300/10 px-4 py-1 font-mono text-[11px] uppercase tracking-[0.26em] text-cyan-200/90">
           {eyebrow}
@@ -219,7 +247,7 @@ export function ProReaderView({
         <motion.div
           initial={{ opacity: 0, scale: 0.96, y: 12 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
-          transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+          transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
           className="relative z-10 mb-5 w-full max-w-5xl overflow-auto rounded-xl border border-white/15 bg-white/[0.04] p-4 text-left"
           style={{ maxHeight: "56vh" }}
         >
@@ -271,10 +299,10 @@ export function ProReaderView({
       <AnimatePresence mode="wait">
         <motion.div
           key={lineKey}
-          initial={{ opacity: 0, y: 24, scale: 0.97 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: -22, scale: 0.97 }}
-          transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+          initial={motionVariant.initial}
+          animate={motionVariant.animate}
+          exit={motionVariant.exit}
+          transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
           className={`relative z-10 max-w-4xl space-y-5 ${
             isKeyPoint && !hasRichMedia
               ? `rounded-2xl border px-8 py-6 ${KEY_POINT_THEMES[themeIdx]}`
@@ -284,29 +312,24 @@ export function ProReaderView({
           {heading && (
             <motion.div
               key={`flash-${lineKey}`}
-              initial={{ opacity: 0, scale: 1.22, filter: "blur(12px)" }}
-              animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
-              transition={{ duration: 0.48, ease: [0.22, 1, 0.36, 1] }}
+              initial={{ opacity: 0, scale: 1.08 }}
+              animate={{ opacity: 1, scale: 1 }}
+              transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
               className="space-y-3"
             >
               <div
-                className={`bg-gradient-to-r from-cyan-200 via-white to-sky-300 bg-clip-text font-display font-extrabold tracking-tight text-transparent drop-shadow-[0_0_26px_rgba(34,211,238,0.4)] ${
+                className={`bg-gradient-to-r from-cyan-200 via-white to-sky-300 bg-clip-text font-display font-extrabold tracking-tight text-transparent ${
                   hasRichMedia
                     ? "text-2xl sm:text-3xl lg:text-4xl"
                     : "text-4xl sm:text-6xl lg:text-7xl"
                 }`}
               >
                 {visibleHeading}
-                {isPlaying && !body && charProgress !== null && charProgress < heading.length && (
-                  <span className="ml-0.5 inline-block h-[0.85em] w-1.5 animate-pulse rounded-full bg-cyan-300 align-middle shadow-[0_0_14px_rgba(34,211,238,0.9)]" />
+                {isPlaying && isTypewriter && !body && charProgress !== null && charProgress < heading.length && (
+                  <span className="ml-0.5 inline-block h-[0.85em] w-1.5 animate-pulse rounded-full bg-cyan-300 align-middle" />
                 )}
               </div>
-              <motion.div
-                initial={{ scaleX: 0 }}
-                animate={{ scaleX: 1 }}
-                transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
-                className="mx-auto h-1 w-32 rounded-full bg-gradient-to-r from-transparent via-cyan-300 to-transparent shadow-[0_0_18px_rgba(34,211,238,0.85)]"
-              />
+              <div className="mx-auto h-1 w-32 rounded-full bg-gradient-to-r from-transparent via-cyan-300 to-transparent" />
             </motion.div>
           )}
 
@@ -320,37 +343,9 @@ export function ProReaderView({
                     : "text-2xl text-white/95 sm:text-4xl lg:text-5xl"
               }`}
             >
-              {charProgress !== null ? (
-                <>
-                  <span>{renderStyledTypedText(visibleBodyChars, themeIdx)}</span>
-                  {isPlaying && visibleBodyChars.length < body.length && (
-                    <span className="ml-0.5 inline-block h-[0.9em] w-1 animate-pulse rounded-full bg-cyan-300 align-middle shadow-[0_0_14px_rgba(34,211,238,0.9)]" />
-                  )}
-                </>
-              ) : (
-                <>
-                  {visibleWords.map((word, idx) => {
-                    const isLatest = isPlaying && idx === visibleWords.length - 1;
-                    return (
-                      <motion.span
-                        key={`${lineKey}-w-${idx}`}
-                        initial={{ opacity: 0, y: 6, filter: "blur(4px)" }}
-                        animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-                        transition={{ duration: 0.16 }}
-                        className={
-                          isLatest
-                            ? "text-cyan-300 drop-shadow-[0_0_20px_rgba(34,211,238,0.8)]"
-                            : "text-white/90"
-                        }
-                      >
-                        {word}{" "}
-                      </motion.span>
-                    );
-                  })}
-                  {isPlaying && visibleCount < bodyWords.length && (
-                    <span className="ml-0.5 inline-block h-[0.9em] w-1 animate-pulse rounded-full bg-cyan-300 align-middle shadow-[0_0_14px_rgba(34,211,238,0.9)]" />
-                  )}
-                </>
+              <span>{renderStyledTypedText(visibleBodyChars, themeIdx, activeBodyWordIdx)}</span>
+              {isPlaying && isTypewriter && visibleBodyChars.length < body.length && (
+                <span className="ml-0.5 inline-block h-[0.9em] w-1 animate-pulse rounded-full bg-cyan-300 align-middle" />
               )}
             </p>
           )}
@@ -358,4 +353,4 @@ export function ProReaderView({
       </AnimatePresence>
     </div>
   );
-}
+});

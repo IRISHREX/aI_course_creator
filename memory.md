@@ -154,3 +154,12 @@
 - **Translation Prompt Presets & Regenerate Existing**: Added clickable preset chips (English terms, English headings/points, Simple Cholito Bhasha, Short & easy) in `CourseEdit.tsx` and `TopicEdit.tsx`, plus a **Regenerate existing** button in `CourseEdit.tsx`.
 - **Manual Unit Editing & AI Split Sub-Modules**: Made the `UNIT` column inline-editable (`1`, `2`, `3` or `1.1`, `1.2`) in `CourseEdit.tsx`, and turned the Reserialize button into a 2-tab dialog (**Reserialize Order** + **AI Split Sub-Modules**) backed by `split-lesson-submodules` in `client.ts` to analyze oversized modules (e.g. 52 blocks) and divide them into sub-modules without losing any blocks.
 - **10-Word Fast Forward, Intra-Lesson Progress & Time Estimates**: Updated fast forward to 10 words (`skipWords(10)`), switched the `CourseReader.tsx` progress bar to live per-lesson completion %, and added estimated per-lesson time (with remaining time) and overall course reading time.
+
+## Memory Entry — Play & Read Lag Fixes, Three.js Video Scenes, Compact Header & Pro Transitions
+- **Requester**: sohel
+- **State**: completed
+- **Steps**:
+  1. Eliminated Reading/Play mode lag: converted `ThreeParticleBackground` from 720 separate `Mesh` draw calls to 1 `InstancedMesh` + 30fps throttle, reduced `LessonTerrainBackground` segments (`36x36`) and removed unused lights, capped DPR at `1.25` across Three.js backgrounds, memoized `BlockRenderer` by active word range, removed heavy `blur-3xl`/per-word `motion.span`s in `ProReaderView`, and replaced 35fps `localChars` polling with lightweight 2-char stepping.
+  2. Added `PlayModeThreeBackground.tsx` with centered `molecules`, `explosion`, `dna`, and `shapeshift` Three.js scenes, plus `random` auto-cycling and existing `terrain`/`particles`/`orbit` styles.
+  3. Compacted `CourseReader.tsx` top bar (removed 3 duplicate language selects, grouped 3D Video Background, Pro Letter Transitions, Audio/Language, and Lesson Tools into a Settings popover).
+  4. Added `typewriter`, `slide-left`, `slide-right`, and `scale-pop` transitions in `ProReaderView.tsx` with `auto` (round-robin), `jumble`, and `single` modes.
