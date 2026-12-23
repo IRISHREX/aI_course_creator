@@ -184,6 +184,14 @@ export default function CourseEdit() {
   const [sourceOpen, setSourceOpen] = useState(false);
   const [duplicatesOpen, setDuplicatesOpen] = useState(false);
   const [languagesOpen, setLanguagesOpen] = useState(false);
+  const [editingUnitId, setEditingUnitId] = useState<string | null>(null);
+  const [editingUnitValue, setEditingUnitValue] = useState("");
+  const [reserializeOpen, setReserializeOpen] = useState(false);
+  const [reserializeTab, setReserializeTab] = useState<"order" | "split">("order");
+  const [splitTargetId, setSplitTargetId] = useState("");
+  const [splitCount, setSplitCount] = useState("");
+  const [splitInstruction, setSplitInstruction] = useState("");
+  const [splitting, setSplitting] = useState(false);
   const activeGenStyle = GENERATION_STYLES.find((s) => s.id === genStyle) || GENERATION_STYLES[0];
   const activeGenInstruction = genStyle === "custom" ? genCustomStyle.trim() : activeGenStyle.instruction;
   const duplicateUnitFallback = Array.from(new Set(topics.map(t => Number(t.unit)).filter(Number.isFinite))).sort((a, b) => a - b)[0] || 1;
@@ -344,11 +352,92 @@ export default function CourseEdit() {
     setBulkBusy(true);
     try {
       await resequenceTopics(topics, [], "Lessons reserialized");
+      setReserializeOpen(false);
     } catch (e: any) {
       toast.error(e.message || "Could not reserialize lessons");
     } finally {
       setBulkBusy(false);
     }
+  };
+
+  const splittableTopics = sortedTopics
+    .map((t) => ({ topic: t, blocks: Array.isArray((t as any).content) ? (t as any).content.length : 0 }))
+    .filter((x) => x.blocks >= 4)
+    .sort((a, b) => b.blocks - a.blocks);
+
+  const openReserializeDialog = () => {
+    const largest = splittableTopics[0];
+    if (largest) {
+      setSplitTargetId(largest.topic.id);
+      setReserializeTab(largest.blocks >= 12 ? "split" : "order");
+    } else {
+      setSplitTargetId("");
+      setReserializeTab("order");
+    }
+    setReserializeOpen(true);
+  };
+
+  const runAiSplitSubmodules = async () => {
+    if (!splitTargetId) {
+      toast.error("Select a lesson with content blocks to split");
+      return;
+    }
+    setSplitting(true);
+    try {
+      const targetNum = Number(splitCount);
+      const { data, error } = await backendApi.functions.invoke("split-lesson-submodules", {
+        body: {
+          topicId: splitTargetId,
+          ...(Number.isFinite(targetNum) && targetNum >= 2 ? { targetCount: targetNum } : {}),
+          ...(splitInstruction.trim() ? { customInstruction: splitInstruction.trim() } : {}),
+        },
+      });
+      if (error) throw error;
+      if (data?.error) throw new Error(data.error);
+      await refreshTopics();
+      setReserializeOpen(false);
+      toast.success(`Divided into ${data?.count || "multiple"} sub-modules covering all ${data?.totalBlocks || ""} blocks`);
+    } catch (e: any) {
+      toast.error(e.message || "Failed to split lesson into sub-modules");
+    } finally {
+      setSplitting(false);
+    }
+  };
+
+  const commitUnitEdit = async (topic: typeof topics[number]) => {
+    const raw = editingUnitValue.trim();
+    setEditingUnitId(null);
+    if (!raw) return;
+
+    let nextUnit = topic.unit;
+    let nextOrder = topic.order_index ?? 0;
+    const singleMatch = raw.match(/^(\d+)$/);
+    const pairMatch = raw.match(/^(\d+)\.(\d+)$/);
+    if (singleMatch) {
+      nextUnit = Number(singleMatch[1]);
+      nextOrder = 0;
+    } else if (pairMatch) {
+      nextUnit = Number(pairMatch[1]);
+      nextOrder = Number(pairMatch[2]);
+    } else {
+      toast.error("Enter a unit number like 1, 2, 3 or unit.lesson like 1.2");
+      return;
+    }
+
+    if (nextUnit < 1) {
+      toast.error("Unit number must be 1 or greater");
+      return;
+    }
+    if (nextUnit === topic.unit && nextOrder === (topic.order_index ?? 0)) return;
+
+    setTopics((prev) => prev.map((item) => item.id === topic.id ? { ...item, unit: nextUnit, order_index: nextOrder } : item));
+    const { error } = await backendApi.from("topics").update({ unit: nextUnit, order_index: nextOrder } as any).eq("id", topic.id);
+    if (error) {
+      toast.error(error.message || "Could not update unit number");
+      await refreshTopics();
+      return;
+    }
+    toast.success(`Updated to ${nextUnit}.${nextOrder}`);
   };
 
   const handleLessonDragStart = (event: DragEvent<HTMLButtonElement>, topicId: string) => {
@@ -1539,8 +1628,8 @@ export default function CourseEdit() {
           <ToolButton label="Bulk lesson input" onClick={() => setBulkOpen(true)} variant="ghost" size="icon">
             <Layers3 className="h-4 w-4" />
           </ToolButton>
-          <ToolButton label="Reserialize lessons" onClick={handleSerializeLessons} variant="ghost" size="icon" disabled={bulkBusy}>
-            {bulkBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+          <ToolButton label="Reserialize & AI Split" onClick={openReserializeDialog} variant="ghost" size="icon" disabled={bulkBusy || splitting}>
+            {bulkBusy || splitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
           </ToolButton>
           <ToolButton label="Add empty lesson" onClick={() => addTopic({ aiGenerate: false })} variant="ghost" size="icon">
             <Plus className="h-4 w-4" />
@@ -1554,6 +1643,92 @@ export default function CourseEdit() {
           </ToolButton>
         </div>
       </div>
+
+      <Dialog open={reserializeOpen} onOpenChange={setReserializeOpen}>
+        <DialogContent className="max-w-xl">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <RefreshCw className="h-4 w-4 text-primary" /> Reserialize & AI Split
+            </DialogTitle>
+            <DialogDescription>
+              Re-number lessons sequentially or let AI analyze a large module (e.g. 52 blocks) and divide it into sub-modules.
+            </DialogDescription>
+          </DialogHeader>
+          <Tabs value={reserializeTab} onValueChange={(v) => setReserializeTab(v as "order" | "split")}>
+            <TabsList className="grid w-full grid-cols-2">
+              <TabsTrigger value="order">Reserialize Order</TabsTrigger>
+              <TabsTrigger value="split">
+                AI Split Sub-Modules {splittableTopics.some((x) => x.blocks >= 12) ? `(${splittableTopics.filter((x) => x.blocks >= 12).length})` : ""}
+              </TabsTrigger>
+            </TabsList>
+            <TabsContent value="order" className="space-y-4 pt-3">
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                Re-numbers lessons inside each unit sequentially (1.0, 1.1, 1.2…) based on their current order in the table.
+              </p>
+              <div className="flex justify-end">
+                <Button onClick={handleSerializeLessons} variant="hero" disabled={bulkBusy}>
+                  {bulkBusy ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <RefreshCw className="h-4 w-4 mr-1" />}
+                  Reserialize lessons
+                </Button>
+              </div>
+            </TabsContent>
+            <TabsContent value="split" className="space-y-3 pt-3">
+              {splittableTopics.length > 0 ? (
+                <>
+                  <div>
+                    <Label className="text-xs">Select oversized module / lesson to divide</Label>
+                    <Select value={splitTargetId} onValueChange={setSplitTargetId}>
+                      <SelectTrigger className="mt-1">
+                        <SelectValue placeholder="Choose a lesson" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {splittableTopics.map(({ topic, blocks }) => (
+                          <SelectItem key={topic.id} value={topic.id}>
+                            {topic.unit}.{topic.order_index} {topic.title} ({blocks} blocks)
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <Label className="text-xs">Sub-modules count (optional)</Label>
+                      <Input
+                        type="number"
+                        min={2}
+                        max={15}
+                        value={splitCount}
+                        onChange={(e) => setSplitCount(e.target.value)}
+                        placeholder="Auto (AI decides)"
+                        className="mt-1 h-9 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <Label className="text-xs">Optional split instruction</Label>
+                      <Input
+                        value={splitInstruction}
+                        onChange={(e) => setSplitInstruction(e.target.value)}
+                        placeholder="e.g. Split by major topic"
+                        className="mt-1 h-9 text-xs"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex justify-end pt-1">
+                    <Button onClick={runAiSplitSubmodules} variant="hero" disabled={splitting || !splitTargetId}>
+                      {splitting ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Sparkles className="h-4 w-4 mr-1" />}
+                      {splitting ? "Analyzing & splitting…" : "Analyze & Split into Sub-Modules"}
+                    </Button>
+                  </div>
+                </>
+              ) : (
+                <div className="rounded-lg border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
+                  No lessons with at least 4 blocks found yet.
+                </div>
+              )}
+            </TabsContent>
+          </Tabs>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={bulkOpen} onOpenChange={setBulkOpen}>
         <DialogContent className="max-w-2xl">
@@ -1648,7 +1823,38 @@ export default function CourseEdit() {
                   <td className="p-3">
                     <Checkbox checked={selectedIds.includes(t.id)} onCheckedChange={() => toggleSelection(t.id)} aria-label={`Select ${t.title}`} />
                   </td>
-                  <td className="p-3 font-mono">{t.unit}.{t.order_index}</td>
+                  <td className="p-3 font-mono">
+                    {editingUnitId === t.id ? (
+                      <Input
+                        autoFocus
+                        value={editingUnitValue}
+                        onChange={(e) => setEditingUnitValue(e.target.value)}
+                        onBlur={() => commitUnitEdit(t)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            commitUnitEdit(t);
+                          } else if (e.key === "Escape") {
+                            setEditingUnitId(null);
+                          }
+                        }}
+                        className="h-7 w-16 px-2 font-mono text-xs"
+                        placeholder="1.0"
+                      />
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingUnitId(t.id);
+                          setEditingUnitValue(`${t.unit}.${t.order_index}`);
+                        }}
+                        className="rounded px-1.5 py-0.5 text-left hover:bg-muted hover:text-primary transition"
+                        title="Click to edit unit/lesson number (e.g. 1, 2, 3 or 1.2)"
+                      >
+                        {t.unit}.{t.order_index}
+                      </button>
+                    )}
+                  </td>
                   <td className="p-3">
                     {t.title}
                     <div className="text-[10px] text-muted-foreground">{blockCount} blocks</div>

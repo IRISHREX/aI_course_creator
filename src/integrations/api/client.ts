@@ -2294,6 +2294,120 @@ ${JSON.stringify(blocks).slice(0, 12000)}`,
           }
           return { data: { ok: true, inserted }, error: null };
         }
+        if (name === "split-lesson-submodules") {
+          const topic = await getTopic(body.topicId);
+          const blocks = Array.isArray(topic?.content) ? topic.content : [];
+          if (blocks.length < 4) {
+            throw new Error("Lesson needs at least 4 blocks to split into sub-modules");
+          }
+          const courseTopics = await getCourseTopics(topic.course_id);
+          const requestedCount = Number(body.targetCount);
+          const targetHint = Number.isFinite(requestedCount) && requestedCount >= 2 && requestedCount <= 15
+            ? `Split into approximately ${Math.round(requestedCount)} sub-modules.`
+            : "Choose an ideal number of sub-modules (typically 4 to 8, with roughly 5 to 12 blocks each) based on natural topic transitions.";
+          const extraInstruction = cleanString(body.customInstruction);
+
+          const outline = blocks.map((b: any, idx: number) => {
+            const type = b?.type || "text";
+            const preview = String(b?.title || b?.value || (Array.isArray(b?.items) ? b.items[0] : "") || b?.caption || "")
+              .replace(/\s+/g, " ")
+              .trim()
+              .slice(0, 140);
+            return `[${idx}] (${type}): ${preview}`;
+          }).join("\n");
+
+          const result = await aiJson(
+            "Return only valid JSON: {\"submodules\":[{\"title\":\"\",\"summary\":\"\",\"startBlock\":0,\"endBlock\":0}]}. Group contiguous blocks into logical educational sub-modules covering EVERY block from 0 to N-1 without gaps or overlaps.",
+            `Main Module Title: ${topic.title}
+Total blocks: ${blocks.length} (indices 0 to ${blocks.length - 1})
+${targetHint}
+${extraInstruction ? `Admin instruction: ${extraInstruction}\n` : ""}
+Block outline:
+${outline.slice(0, 18000)}
+
+Rules:
+1. Submodules must cover contiguous, non-overlapping ranges from 0 to ${blocks.length - 1}.
+2. First submodule startBlock must be 0, last submodule endBlock must be ${blocks.length - 1}, and each next startBlock = previous endBlock + 1.
+3. Give each submodule a clear, concise title and 1-sentence summary.`,
+            { submodules: [] },
+          );
+
+          const rawSubs = Array.isArray(result?.submodules) ? result.submodules : [];
+          const normalizedSubs: Array<{ title: string; summary: string; blocks: any[] }> = [];
+          let cursor = 0;
+          for (let i = 0; i < rawSubs.length && cursor < blocks.length; i++) {
+            const sub = rawSubs[i];
+            const isLast = i === rawSubs.length - 1;
+            const rawEnd = Number(sub?.endBlock);
+            const end = isLast
+              ? blocks.length - 1
+              : Math.min(blocks.length - 1, Math.max(cursor, Number.isFinite(rawEnd) ? rawEnd : cursor + 5));
+            const slice = blocks.slice(cursor, end + 1);
+            if (slice.length) {
+              normalizedSubs.push({
+                title: cleanString(sub?.title) || `${topic.title} — Part ${normalizedSubs.length + 1}`,
+                summary: cleanString(sub?.summary) || topic.summary || "",
+                blocks: slice,
+              });
+            }
+            cursor = end + 1;
+          }
+          if (cursor < blocks.length) {
+            if (normalizedSubs.length) {
+              normalizedSubs[normalizedSubs.length - 1].blocks.push(...blocks.slice(cursor));
+            } else {
+              const mid = Math.ceil(blocks.length / 2);
+              normalizedSubs.push({ title: `${topic.title} — Part 1`, summary: topic.summary || "", blocks: blocks.slice(0, mid) });
+              normalizedSubs.push({ title: `${topic.title} — Part 2`, summary: topic.summary || "", blocks: blocks.slice(mid) });
+            }
+          }
+          if (normalizedSubs.length < 2) {
+            throw new Error("AI could not divide this lesson into multiple sub-modules");
+          }
+
+          // Keep the original topic as sub-module 1 (updated in-place) and insert the remaining sub-modules right after it in the same unit.
+          const first = normalizedSubs[0];
+          const sameUnitOthers = courseTopics.filter((t: any) => t.unit === topic.unit && t.id !== topic.id);
+          const baseOrder = Number(topic.order_index ?? 0);
+          // Shift any existing later lessons in the same unit so there is no order_index collision.
+          const shiftBy = normalizedSubs.length - 1;
+          for (const other of sameUnitOthers) {
+            if ((other.order_index ?? 0) > baseOrder) {
+              await api(`/topics/${other.id}`, {
+                method: "PATCH",
+                body: JSON.stringify({ orderIndex: (other.order_index ?? 0) + shiftBy }),
+              });
+            }
+          }
+
+          await api(`/topics/${topic.id}`, {
+            method: "PATCH",
+            body: JSON.stringify({
+              title: first.title,
+              summary: first.summary,
+              content: first.blocks,
+              generationStatus: "ready",
+            }),
+          });
+
+          for (let i = 1; i < normalizedSubs.length; i++) {
+            const sub = normalizedSubs[i];
+            await api("/topics", {
+              method: "POST",
+              body: JSON.stringify({
+                courseId: topic.course_id,
+                unit: topic.unit,
+                orderIndex: baseOrder + i,
+                title: sub.title,
+                summary: sub.summary,
+                content: sub.blocks,
+                generationStatus: "ready",
+              }),
+            });
+          }
+
+          return { data: { ok: true, count: normalizedSubs.length, totalBlocks: blocks.length }, error: null };
+        }
         if (name === "generate-image") {
           const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="720"><rect width="100%" height="100%" fill="#0f172a"/><text x="60" y="120" fill="#fff" font-family="Arial" font-size="42">Educational illustration</text><text x="60" y="200" fill="#cbd5e1" font-family="Arial" font-size="28">${String(body.prompt || "").replace(/[<>&]/g, "")}</text></svg>`;
           return { data: { ok: true, url: `data:image/svg+xml;base64,${btoa(svg)}` }, error: null };
