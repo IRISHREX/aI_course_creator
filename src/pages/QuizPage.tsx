@@ -8,7 +8,9 @@ import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { ReadMode } from "@/components/ReadMode";
 import { motion, AnimatePresence } from "framer-motion";
-import { ArrowRight, BookOpen, Check, CircleHelp, Flame, RotateCw, Target, Trophy, Volume2, VolumeX, X } from "lucide-react";
+import { ArrowRight, BookOpen, Check, CircleHelp, Flame, Loader2, RotateCw, Sparkles, Target, Trophy, Volume2, VolumeX, X } from "lucide-react";
+import { toast } from "sonner";
+import { useIsAdmin } from "@/hooks/useAdmin";
 import { useCourseSettings } from "@/lib/appSettings";
 import { playLessonSound } from "@/lib/lessonExperience";
 
@@ -31,7 +33,9 @@ export default function QuizPage() {
   const { courseSlug, slug } = useParams();
   const linkPrefix = `/course/${courseSlug}`;
   const { user } = useAuth();
+  const { isAdmin } = useIsAdmin();
   const { recordQuiz } = useProgress();
+  const [generating, setGenerating] = useState(false);
   const [topic, setTopic] = useState<Topic | null>(null);
   const [courseId, setCourseId] = useState<string | undefined>();
   const [courseTitle, setCourseTitle] = useState("");
@@ -90,14 +94,48 @@ export default function QuizPage() {
       <Button asChild variant="hero"><Link to="/auth">Sign in</Link></Button>
     </div>
   );
-  if (!quizItems.length) return (
-    <div className="container max-w-xl py-20 text-center">
-      <BookOpen className="mx-auto mb-4 h-10 w-10 text-muted-foreground" />
-      <h1 className="font-display text-2xl font-bold">No readable MCQs yet</h1>
-      <p className="mt-2 text-muted-foreground">This quiz needs questions with 4 options and one correct answer.</p>
-      <Button asChild variant="hero" className="mt-5"><Link to={linkPrefix}>Back to course</Link></Button>
-    </div>
-  );
+  if (!quizItems.length) {
+    const generateMcqs = async () => {
+      if (!topic || !isAdmin) return;
+      setGenerating(true);
+      try {
+        const { data, error } = await backendApi.functions.invoke("generate-quiz", {
+          body: { title: topic.title, summary: topic.summary, content: topic.content },
+        });
+        if (error) throw error;
+        if (data?.questions?.length) {
+          const fresh = data.questions.slice(0, 10);
+          await backendApi.from("topics").update({ quiz: fresh }).eq("id", topic.id);
+          const updated = { ...topic, quiz: fresh };
+          setTopic(updated);
+          setQuizItems(readableQuiz([updated]));
+          toast.success(`Created ${fresh.length} MCQ question${fresh.length === 1 ? "" : "s"}`);
+        } else {
+          toast.error("AI did not return any MCQ questions");
+        }
+      } catch (e: any) {
+        toast.error(e?.message || "Failed to generate MCQs");
+      } finally {
+        setGenerating(false);
+      }
+    };
+    return (
+      <div className="container max-w-xl py-20 text-center">
+        <BookOpen className="mx-auto mb-4 h-10 w-10 text-muted-foreground" />
+        <h1 className="font-display text-2xl font-bold">No readable MCQs yet</h1>
+        <p className="mt-2 text-muted-foreground">This quiz needs questions with 4 options and one correct answer.</p>
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+          {isAdmin && topic && Boolean(slug) && (
+            <Button variant="neon" onClick={generateMcqs} disabled={generating}>
+              {generating ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Sparkles className="mr-1.5 h-4 w-4" />}
+              {generating ? "Creating MCQs..." : "AI: create MCQs"}
+            </Button>
+          )}
+          <Button asChild variant="hero"><Link to={linkPrefix}>Back to course</Link></Button>
+        </div>
+      </div>
+    );
+  }
 
   const isCourseQuiz = !slug;
   const q = quizItems[i];

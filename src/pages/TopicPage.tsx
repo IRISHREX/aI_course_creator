@@ -267,9 +267,14 @@ export default function TopicPage() {
       if (error) throw error;
       if (data?.questions?.length) {
         const fresh = data.questions.slice(0, 10);
+        const hadQuiz = Boolean(topic.quiz?.length);
         await backendApi.from("topics").update({ quiz: fresh }).eq("id", topic.id);
         setTopic({ ...topic, quiz: fresh });
-        toast.success(`Replaced old MCQs with ${fresh.length} fresh question${fresh.length === 1 ? "" : "s"}`);
+        toast.success(
+          hadQuiz
+            ? `Replaced old MCQs with ${fresh.length} fresh question${fresh.length === 1 ? "" : "s"}`
+            : `Created ${fresh.length} MCQ question${fresh.length === 1 ? "" : "s"}`
+        );
       }
     } catch (e: unknown) { toast.error(errorMessage(e, "AI generation failed")); }
     finally { setGenerating(false); }
@@ -844,21 +849,31 @@ export default function TopicPage() {
         </div>
       )}
 
-      {displayTopic.quiz.length > 0 && pageIdx === pages.length - 1 && (
+      {(displayTopic.quiz.length > 0 || isAdmin) && pageIdx === pages.length - 1 && (
         <div className="mt-6 glass rounded-2xl p-6 flex items-center justify-between flex-wrap gap-4">
           <div>
             <div className="font-display font-bold text-xl flex items-center gap-2"><Brain className="h-5 w-5 text-primary" /> Test yourself</div>
-            <div className="text-sm text-muted-foreground">{displayTopic.quiz.length} questions · pass with 70%+ {p?.passed && <span className="text-success">· Passed at {p.best_quiz_score}%</span>}</div>
+            {displayTopic.quiz.length > 0 ? (
+              <div className="text-sm text-muted-foreground">{displayTopic.quiz.length} questions · pass with 70%+ {p?.passed && <span className="text-success">· Passed at {p.best_quiz_score}%</span>}</div>
+            ) : (
+              <div className="text-sm text-muted-foreground">No MCQs yet for this lesson — create questions with AI or in the editor.</div>
+            )}
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {isAdmin && (
               <Button variant="neon" size="sm" onClick={generateExtraQuiz} disabled={generating}>
-                <Sparkles className="h-4 w-4 mr-1" /> {generating ? "Generating..." : "AI: regenerate MCQs"}
+                <Sparkles className="h-4 w-4 mr-1" /> {generating ? "Generating..." : displayTopic.quiz.length > 0 ? "AI: regenerate MCQs" : "AI: create MCQs"}
               </Button>
             )}
-            <Button variant="hero" size="lg" onClick={() => nav(`${linkPrefix}/topic/${topic.slug}/quiz`)}>
-              Start quiz <ArrowRight className="h-4 w-4 ml-1" />
-            </Button>
+            {displayTopic.quiz.length > 0 ? (
+              <Button variant="hero" size="lg" onClick={() => nav(`${linkPrefix}/topic/${topic.slug}/quiz`)}>
+                Start quiz <ArrowRight className="h-4 w-4 ml-1" />
+              </Button>
+            ) : isAdmin ? (
+              <Button asChild variant="outline" size="sm">
+                <Link to={`/admin/topic/${topic.id}`}>Edit MCQs</Link>
+              </Button>
+            ) : null}
           </div>
         </div>
       )}

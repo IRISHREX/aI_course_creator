@@ -427,7 +427,48 @@ export default function TopicEdit() {
         </div>
 
         <div>
-          <Label>Quiz (JSON: array of {"{q, options[], answer}"})</Label>
+          <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+            <Label>Quiz (JSON: array of {"{q, options[], answer}"})</Label>
+            <Button
+              type="button"
+              variant="neon"
+              size="sm"
+              disabled={aiBusy !== null}
+              onClick={async () => {
+                if (!topic) return;
+                setAiBusy("quiz");
+                try {
+                  let parsedContent = topic.content;
+                  try {
+                    const next = JSON.parse(contentJson);
+                    if (Array.isArray(next)) parsedContent = next;
+                  } catch {
+                    // keep existing topic.content if JSON editor has unsaved syntax issues
+                  }
+                  const { data, error } = await backendApi.functions.invoke("generate-quiz", {
+                    body: { title: topic.title, summary: topic.summary, content: parsedContent },
+                  });
+                  if (error) throw error;
+                  if (data?.questions?.length) {
+                    const fresh = data.questions.slice(0, 10);
+                    await backendApi.from("topics").update({ quiz: fresh }).eq("id", topic.id);
+                    setTopic({ ...topic, quiz: fresh });
+                    setQuizJson(JSON.stringify(fresh, null, 2));
+                    toast.success(`Generated ${fresh.length} MCQ question${fresh.length === 1 ? "" : "s"}`);
+                  } else {
+                    toast.error("AI did not return any MCQ questions");
+                  }
+                } catch (e: any) {
+                  toast.error(e?.message || "Failed to generate MCQs");
+                } finally {
+                  setAiBusy(null);
+                }
+              }}
+            >
+              {aiBusy === "quiz" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Sparkles className="mr-1.5 h-3.5 w-3.5" />}
+              {aiBusy === "quiz" ? "Creating MCQs..." : quizJson.trim() && quizJson.trim() !== "[]" ? "AI: regenerate MCQs" : "AI: create MCQs"}
+            </Button>
+          </div>
           <Textarea rows={10} value={quizJson} onChange={e => setQuizJson(e.target.value)} className="font-mono text-xs" />
         </div>
 
