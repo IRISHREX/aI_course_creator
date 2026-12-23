@@ -13,7 +13,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { CheckCircle2, Circle, Sparkles, Edit3, ArrowLeft, Brain, FileQuestion, Info, Loader2, Settings2, FileText, FileJson, ChevronDown, Download, Trash2, MonitorPlay } from "lucide-react";
+import { CheckCircle2, Circle, Sparkles, Edit3, ArrowLeft, Brain, FileQuestion, Info, Loader2, RefreshCw, Settings2, FileText, FileJson, ChevronDown, Download, Trash2, MonitorPlay } from "lucide-react";
 import { backendApi } from "@/integrations/api/client";
 import { Mindmap } from "@/components/Mindmap";
 import { SphericalLoader } from "@/components/SphericalLoader";
@@ -43,6 +43,7 @@ export default function CourseDetail() {
   const { topics, loading, setTopics } = useTopics(course?.id);
   const { progress } = useProgress();
   const { isAdmin } = useIsAdmin();
+  const [mcqBusyId, setMcqBusyId] = useState<string | null>(null);
   const [exporting, setExporting] = useState<DownloadFormat | null>(null);
   const [exportOptions, setExportOptions] = useState<ExportOptions>({
     includeImages: true,
@@ -77,6 +78,37 @@ export default function CourseDetail() {
     setSelectedLessonMindmaps(topics.filter((topic) => !topic.mindmap).map((topic) => topic.id));
     setLessonMindmapSelectionReady(true);
   }, [lessonMindmapSelectionReady, topics]);
+
+  const refreshTopicMcqs = async (e: React.MouseEvent, topic: (typeof topics)[number]) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!isAdmin || mcqBusyId) return;
+    const hadMcqs = Array.isArray(topic.quiz) && topic.quiz.length > 0;
+    setMcqBusyId(topic.id);
+    try {
+      const { data, error } = await backendApi.functions.invoke("generate-quiz", {
+        body: { title: topic.title, summary: topic.summary, content: topic.content },
+      });
+      if (error) throw error;
+      const rawQuestions = Array.isArray(data?.questions) ? data.questions : [];
+      if (!rawQuestions.length) {
+        toast.error("AI did not return any MCQs");
+        return;
+      }
+      const fresh = rawQuestions.slice(0, 10);
+      await backendApi.from("topics").update({ quiz: fresh }).eq("id", topic.id);
+      setTopics((prev) => prev.map((item) => (item.id === topic.id ? { ...item, quiz: fresh } : item)));
+      toast.success(
+        hadMcqs
+          ? `Refreshed ${fresh.length} MCQ${fresh.length === 1 ? "" : "s"} for ${topic.title}`
+          : `Created ${fresh.length} MCQ${fresh.length === 1 ? "" : "s"} for ${topic.title}`
+      );
+    } catch (err: unknown) {
+      toast.error(errorMessage(err, "Failed to generate MCQs"));
+    } finally {
+      setMcqBusyId(null);
+    }
+  };
 
   if (cLoad || loading) return <SphericalLoader className="container py-20" label="Loading course" />;
   if (!course) return <div className="container py-20 text-muted-foreground">Course not found.</div>;
@@ -432,6 +464,9 @@ export default function CourseDetail() {
                           ? 100
                           : 0;
                     const hasQuizScore = Boolean(p && (p.attempts > 0 || p.best_quiz_score > 0));
+                    const quizList = Array.isArray(t.quiz) ? t.quiz : [];
+                    const mcqCount = Math.min(10, quizList.length);
+                    const isMcqBusy = mcqBusyId === t.id;
                     return (
                       <Link key={t.id} to={`/course/${course.slug}/topic/${t.slug}`} className="group">
                         <motion.div whileHover={{ y: -4, scale: 1.02 }}
@@ -494,11 +529,29 @@ export default function CourseDetail() {
                                 style={{ width: `${readPct}%` }}
                               />
                             </div>
-                            {hasQuizScore && (
-                              <div className="text-[10px] font-mono text-muted-foreground">
-                                quiz best: <span className={passed ? "text-success" : "text-warning"}>{p.best_quiz_score}%</span>
+                            <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-muted-foreground">
+                              <div className="flex items-center gap-2">
+                                <span>{mcqCount > 0 ? `${mcqCount} MCQ${mcqCount === 1 ? "" : "s"}` : "0 MCQs"}</span>
+                                {hasQuizScore && (
+                                  <span>
+                                    · best <span className={passed ? "text-success" : "text-warning"}>{p.best_quiz_score}%</span>
+                                  </span>
+                                )}
                               </div>
-                            )}
+                              {isAdmin && hasContent && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => refreshTopicMcqs(e, t)}
+                                  disabled={Boolean(mcqBusyId)}
+                                  title={mcqCount > 0 ? "Refresh / replace MCQs (max 10)" : "Create MCQs with AI (max 10)"}
+                                  aria-label={mcqCount > 0 ? "Refresh MCQs" : "Create MCQs"}
+                                  className="inline-flex h-6 items-center gap-1 rounded-md border border-border/60 bg-background/70 px-1.5 text-[10px] text-foreground/80 transition hover:border-primary/50 hover:text-primary disabled:opacity-50"
+                                >
+                                  <RefreshCw className={`h-3 w-3 ${isMcqBusy ? "animate-spin text-primary" : ""}`} />
+                                  <span>{isMcqBusy ? "..." : mcqCount > 0 ? "Refresh" : "Create"}</span>
+                                </button>
+                              )}
+                            </div>
                           </div>
                         </motion.div>
                       </Link>

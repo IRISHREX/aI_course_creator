@@ -178,3 +178,10 @@
 - **Steps**:
   1. Added `proVoiceJumbleEnabled` and `proVoicePool` to `CourseSettings` in `appSettings.ts`.
   2. Added multi-select AI voice pool + Jumble toggle in `CourseReader.tsx` Settings popover, and wired per-line jumbled voice selection (with language matching and next-line TTS prefetch) in Read Like a Pro mode.
+
+## Memory Entry — Lesson Card MCQ Count & Refresh/Create (Max 10)
+- **Requester**: sohel
+- **State**: completed
+- **Steps**:
+  1. Added **AI: create MCQs** / **AI: regenerate MCQs** to `TopicPage.tsx`, `QuizPage.tsx`, and `TopicEdit.tsx` (above Quiz JSON).
+  2. Added MCQ count (`X MCQs` / `0 MCQs`) and an admin **Create / Refresh** button (`refreshTopicMcqs`, capped at 10 MCQs max) directly on each lesson card in `CourseDetail.tsx`.
