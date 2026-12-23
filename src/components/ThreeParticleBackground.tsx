@@ -23,10 +23,12 @@ export function ThreeParticleBackground({ className, paused = false }: ThreePart
     let visible = true;
     let lastFrameTime = 0;
 
+    const w = Math.max(1, mount.clientWidth);
+    const h = Math.max(1, mount.clientHeight);
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(
       95,
-      Math.max(1, mount.clientWidth) / Math.max(1, mount.clientHeight),
+      w / h,
       0.1,
       1000,
     );
@@ -34,7 +36,7 @@ export function ThreeParticleBackground({ className, paused = false }: ThreePart
 
     const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: false, powerPreference: "low-power" });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
-    renderer.setSize(mount.clientWidth, mount.clientHeight);
+    renderer.setSize(w, h, false);
     renderer.domElement.className = "h-full w-full";
     mount.appendChild(renderer.domElement);
 
@@ -87,6 +89,16 @@ export function ThreeParticleBackground({ className, paused = false }: ThreePart
     }
 
     const dummy = new THREE.Object3D();
+    for (let i = 0; i < total; i += 1) {
+      const i3 = i * 3;
+      dummy.position.set(destA[i3], destA[i3 + 1], destA[i3 + 2]);
+      dummy.updateMatrix();
+      instanced.setMatrixAt(i, dummy.matrix);
+      positions[i3] = destA[i3];
+      positions[i3 + 1] = destA[i3 + 1];
+      positions[i3 + 2] = destA[i3 + 2];
+    }
+    instanced.instanceMatrix.needsUpdate = true;
 
     const handleMouseMove = (event: MouseEvent) => {
       mousePos.x = event.clientX / window.innerWidth;
@@ -94,10 +106,12 @@ export function ThreeParticleBackground({ className, paused = false }: ThreePart
     };
 
     const handleResize = () => {
-      if (!mount.clientWidth || !mount.clientHeight) return;
-      camera.aspect = mount.clientWidth / mount.clientHeight;
+      const width = Math.max(1, mount.clientWidth);
+      const height = Math.max(1, mount.clientHeight);
+      camera.aspect = width / height;
       camera.updateProjectionMatrix();
-      renderer.setSize(mount.clientWidth, mount.clientHeight);
+      renderer.setSize(width, height, false);
+      renderer.render(scene, camera);
     };
 
     const render = (now = 0) => {
@@ -142,7 +156,7 @@ export function ThreeParticleBackground({ className, paused = false }: ThreePart
 
     const observer = new IntersectionObserver(([entry]) => {
       visible = entry.isIntersecting;
-      if (visible && !document.hidden && !frameId) {
+      if (visible && !document.hidden && !pausedRef.current && !frameId) {
         frameId = requestAnimationFrame(render);
       } else if (!visible) {
         cancelAnimationFrame(frameId);
@@ -150,12 +164,14 @@ export function ThreeParticleBackground({ className, paused = false }: ThreePart
       }
     });
     observer.observe(mount);
+    const resizeObserver = new ResizeObserver(handleResize);
+    resizeObserver.observe(mount);
 
     const handleVisibilityChange = () => {
       if (document.hidden) {
         cancelAnimationFrame(frameId);
         frameId = 0;
-      } else if (visible && !frameId) {
+      } else if (visible && !pausedRef.current && !frameId) {
         frameId = requestAnimationFrame(render);
       }
     };
@@ -173,6 +189,7 @@ export function ThreeParticleBackground({ className, paused = false }: ThreePart
 
     return () => {
       resumeRef.current = null;
+      resizeObserver.disconnect();
       observer.disconnect();
       cancelAnimationFrame(frameId);
       document.removeEventListener("mousemove", handleMouseMove);

@@ -37,10 +37,12 @@ export function LessonTerrainBackground({ className, paused = false }: LessonTer
     let frameId = 0;
     let lastTimeMsec: number | null = null;
 
+    const w = Math.max(1, mount.clientWidth);
+    const h = Math.max(1, mount.clientHeight);
     const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: false, powerPreference: "low-power" });
     renderer.setClearColor?.(palette.fog, 0);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
-    renderer.setSize(mount.clientWidth, mount.clientHeight);
+    renderer.setSize(w, h, false);
     renderer.domElement.className = "h-full w-full";
     mount.appendChild(renderer.domElement);
 
@@ -49,7 +51,7 @@ export function LessonTerrainBackground({ className, paused = false }: LessonTer
 
     const camera = new THREE.PerspectiveCamera(
       25,
-      mount.clientWidth / mount.clientHeight,
+      w / h,
       0.01,
       1000,
     );
@@ -99,10 +101,12 @@ export function LessonTerrainBackground({ className, paused = false }: LessonTer
     });
 
     const handleResize = () => {
-      if (!mount.clientWidth || !mount.clientHeight) return;
-      camera.aspect = mount.clientWidth / mount.clientHeight;
+      const width = Math.max(1, mount.clientWidth);
+      const height = Math.max(1, mount.clientHeight);
+      camera.aspect = width / height;
       camera.updateProjectionMatrix();
-      renderer.setSize(mount.clientWidth, mount.clientHeight);
+      renderer.setSize(width, height, false);
+      renderer.render(scene, camera);
     };
 
     const animate = (nowMsec: number) => {
@@ -129,17 +133,19 @@ export function LessonTerrainBackground({ className, paused = false }: LessonTer
       if (!entry.isIntersecting) {
         cancelAnimationFrame(frameId);
         frameId = 0;
-      } else if (!document.hidden && !frameId) {
+      } else if (!document.hidden && !pausedRef.current && !frameId) {
         frameId = requestAnimationFrame(animate);
       }
     });
     observer.observe(mount);
+    const resizeObserver = new ResizeObserver(handleResize);
+    resizeObserver.observe(mount);
 
     const handleVisibilityChange = () => {
       if (document.hidden) {
         cancelAnimationFrame(frameId);
         frameId = 0;
-      } else if (!document.hidden && !frameId) {
+      } else if (!document.hidden && !pausedRef.current && !frameId) {
         frameId = requestAnimationFrame(animate);
       }
     };
@@ -157,6 +163,7 @@ export function LessonTerrainBackground({ className, paused = false }: LessonTer
 
     return () => {
       resumeRef.current = null;
+      resizeObserver.disconnect();
       observer.disconnect();
       cancelAnimationFrame(frameId);
       window.removeEventListener("resize", handleResize);
