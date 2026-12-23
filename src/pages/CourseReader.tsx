@@ -156,6 +156,22 @@ function collectRemainingKeyPoints(topic: TopicWithMindmap | undefined, coveredB
   return remaining;
 }
 
+function formatDuration(totalSeconds: number) {
+  const sec = Math.max(0, Math.round(totalSeconds));
+  if (sec < 60) return `${sec}s`;
+  const mins = Math.floor(sec / 60);
+  const remSec = sec % 60;
+  if (mins < 60) return remSec ? `${mins}m ${remSec}s` : `${mins}m`;
+  const hrs = Math.floor(mins / 60);
+  const remMin = mins % 60;
+  return remMin ? `${hrs}h ${remMin}m` : `${hrs}h`;
+}
+
+function countWordsInText(text: string) {
+  const trimmed = text.trim();
+  return trimmed ? trimmed.split(/\s+/).length : 0;
+}
+
 export default function CourseReader() {
   const { courseSlug } = useParams();
   const { course, loading: courseLoading } = useCourseBySlug(courseSlug);
@@ -301,7 +317,18 @@ export default function CourseReader() {
   const effectiveAiVoice = aiVoiceName.toLowerCase().startsWith(`${effectiveLang.toLowerCase()}-`)
     ? aiVoiceName
     : undefined;
-  const progress = slides.length ? ((slideIndex + 1) / slides.length) * 100 : 0;
+  const totalCourseWords = useMemo(() => {
+    if (topics.length > 0) {
+      return topics.reduce((sum, t) => {
+        const blocks = Array.isArray(t.content) ? t.content : [];
+        const text = blocks.length
+          ? [t.title, t.summary, ...blocks.map((b) => blockToText(b))].filter(Boolean).join(" ")
+          : lessonText(t);
+        return sum + countWordsInText(text);
+      }, 0);
+    }
+    return slides.reduce((sum, s) => sum + countWordsInText(s.narration || s.title || ""), 0);
+  }, [slides, topics]);
   const customEntry = current ? entries[current.id] || "" : "";
   const readText = current ? [customEntry, current.narration].filter(Boolean).join(". ") : "";
   const supported = typeof window !== "undefined" && "speechSynthesis" in window;
@@ -446,6 +473,54 @@ export default function CourseReader() {
     }
     return items;
   }, [current, currentTopic, customEntry]);
+
+  const activeLineWords = useMemo(() => countWordsInText(activeLineText), [activeLineText]);
+  const proLineWordCounts = useMemo(() => slideLines.map((item) => countWordsInText(item.text)), [slideLines]);
+  const totalProWords = useMemo(() => proLineWordCounts.reduce((a, b) => a + b, 0), [proLineWordCounts]);
+  const readTextWords = useMemo(() => countWordsInText(readText), [readText]);
+
+  const activeMapForCount = current?.mindmap || (highlightsMode ? (currentTopic as any)?.mindmap : null);
+  const totalMapCards = useMemo(
+    () => (activeMapForCount ? flattenMindmapCards(activeMapForCount as Parameters<typeof flattenMindmapCards>[0]).length : 0),
+    [activeMapForCount],
+  );
+
+  const { lessonProgress, lessonTotalWords } = useMemo(() => {
+    if (proMode && totalProWords > 0) {
+      const doneIdx = Math.max(0, activeItem);
+      let doneWords = 0;
+      for (let i = 0; i < Math.min(doneIdx, proLineWordCounts.length); i++) {
+        doneWords += proLineWordCounts[i];
+      }
+      if (speechState !== "idle" && activeItem >= 0) {
+        doneWords += Math.min(proLineWordCounts[activeItem] || 0, typedWordCount);
+      }
+      const pct = speechState === "idle" && activeItem < 0
+        ? 0
+        : Math.min(100, Math.max(0, (doneWords / totalProWords) * 100));
+      return { lessonProgress: pct, lessonTotalWords: totalProWords };
+    }
+
+    if (activeMapForCount && totalMapCards > 0) {
+      const idx = Math.max(0, activeItem);
+      const frac = activeLineWords > 0 ? Math.min(1, typedWordCount / activeLineWords) : 0;
+      const pct = speechState === "idle" && activeItem < 0
+        ? 0
+        : Math.min(100, Math.max(0, ((idx + frac) / totalMapCards) * 100));
+      return { lessonProgress: pct, lessonTotalWords: Math.max(readTextWords, totalMapCards * 18) };
+    }
+
+    const total = Math.max(1, readTextWords);
+    const pct = speechState === "idle" && typedWordCount === 0
+      ? 0
+      : Math.min(100, Math.max(0, (typedWordCount / total) * 100));
+    return { lessonProgress: pct, lessonTotalWords: total };
+  }, [activeItem, activeLineWords, activeMapForCount, proLineWordCounts, proMode, readTextWords, speechState, totalMapCards, totalProWords, typedWordCount]);
+
+  const wordsPerSecond = 2.5 * Math.max(0.5, speed);
+  const lessonTotalSec = Math.max(1, Math.round(lessonTotalWords / wordsPerSecond));
+  const lessonRemainingSec = Math.max(0, Math.round(lessonTotalSec * (1 - lessonProgress / 100)));
+  const overallTotalSec = Math.max(1, Math.round(totalCourseWords / wordsPerSecond));
 
   useEffect(() => {
     if (!current) {
@@ -857,6 +932,7 @@ export default function CourseReader() {
           const safeSentences = sentences.length ? sentences : [spokenFull];
           const sIdx = Math.min(startSentenceIdx, safeSentences.length - 1);
           setActiveMindmapKey(entry.key);
+          setActiveItem(idx);
           setActiveLineText(safeSentences[sIdx]);
           setActiveLineKey(`${current.id}-card-${idx}-s-${sIdx}`);
 
@@ -1342,12 +1418,15 @@ export default function CourseReader() {
         }`}
       >
         <div className="mx-auto max-w-[1320px]">
-          <div className="mb-2 flex items-center gap-3">
-            <span className="hidden max-w-[45%] truncate text-xs text-white/55 sm:block">{current?.title || "Presentation"}</span>
-            <div className="relative h-1.5 flex-1 overflow-hidden rounded-full bg-white/10">
-              <div className="absolute inset-y-0 left-0 bg-cyan-300 shadow-[0_0_12px_rgba(34,211,238,0.8)] transition-all duration-500" style={{ width: `${progress}%` }} />
+          <div className="mb-2 flex flex-wrap items-center gap-2 sm:gap-3">
+            <span className="hidden max-w-[32%] truncate text-xs text-white/65 sm:block">{current?.title || "Presentation"}</span>
+            <div className="relative h-1.5 min-w-[120px] flex-1 overflow-hidden rounded-full bg-white/10">
+              <div className="absolute inset-y-0 left-0 bg-cyan-300 shadow-[0_0_12px_rgba(34,211,238,0.8)] transition-all duration-300" style={{ width: `${lessonProgress}%` }} />
             </div>
-            <span className="font-mono text-[10px] text-white/45">{Math.round(progress)}%</span>
+            <span className="font-mono text-[10px] text-white/75">
+              {Math.round(lessonProgress)}% · Lesson ~{formatDuration(lessonTotalSec)}
+              {speechState !== "idle" ? ` (${formatDuration(lessonRemainingSec)} left)` : ""} · Course ~{formatDuration(overallTotalSec)}
+            </span>
           </div>
           <div className="flex items-center justify-between gap-2">
             <div className="hidden items-center gap-2 lg:flex">
@@ -1390,12 +1469,12 @@ export default function CourseReader() {
                 variant="ghost"
                 size="sm"
                 className="h-9 gap-1 rounded-full px-2 text-xs text-white/75 hover:bg-white/10 hover:text-white"
-                onClick={() => skipWords(5)}
+                onClick={() => skipWords(10)}
                 disabled={speechState === "idle"}
-                title="Fast forward 5 words"
-                aria-label="Fast forward 5 words"
+                title="Fast forward 10 words"
+                aria-label="Fast forward 10 words"
               >
-                <span className="font-mono text-[10px]">5</span>
+                <span className="font-mono text-[10px]">10</span>
                 <FastForward className="h-4 w-4" />
               </Button>
               <Button variant="ghost" size="icon" className="text-white/50 hover:bg-white/10 hover:text-white" onClick={restartReading} title="Restart from beginning" aria-label="Restart from beginning"><RotateCcw className="h-4 w-4" /></Button>
