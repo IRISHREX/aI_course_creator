@@ -171,3 +171,10 @@
   1. Restored `BackgroundMusicControl` to `<header>` so `<audio>` never unmounts on popover close, added Shuffle mode for multi-track playlists, loop-from-beginning on track end, and pause/resume sync with `speechState === "playing"`.
   2. Added `ocean`, `birds`, `aeroplane` (bottom-left to top-right), and `butterfly` Three.js scenes to `PlayModeThreeBackground.tsx`, `appSettings.ts`, and `CourseReader.tsx`.
   3. Added `paused` prop to `PlayModeThreeBackground`, `LessonTerrainBackground`, `ThreeParticleBackground`, and `ThreePageBackground` so 3D backgrounds pause immediately when reading is paused/stopped.
+
+## Memory Entry — Multi-AI-Voice Jumble in Read Like a Pro
+- **Requester**: sohel
+- **State**: completed
+- **Steps**:
+  1. Added `proVoiceJumbleEnabled` and `proVoicePool` to `CourseSettings` in `appSettings.ts`.
+  2. Added multi-select AI voice pool + Jumble toggle in `CourseReader.tsx` Settings popover, and wired per-line jumbled voice selection (with language matching and next-line TTS prefetch) in Read Like a Pro mode.

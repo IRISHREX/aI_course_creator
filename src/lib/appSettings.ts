@@ -57,6 +57,8 @@ export type CourseSettings = {
   quizEnhanced: boolean;
   proTransitionMode?: ProTransitionMode;
   proTransitions?: ProTransitionId[];
+  proVoiceJumbleEnabled?: boolean;
+  proVoicePool?: string[];
 };
 
 const APP_SETTINGS_KEY = "signal.admin.settings";
@@ -103,6 +105,8 @@ export const DEFAULT_COURSE_SETTINGS: CourseSettings = {
   quizEnhanced: true,
   proTransitionMode: "auto",
   proTransitions: ["typewriter", "slide-left", "slide-right", "scale-pop"],
+  proVoiceJumbleEnabled: false,
+  proVoicePool: ["en-US-AriaNeural", "en-US-GuyNeural"],
 };
 
 function mergeAppSettings(value: Partial<AppSettings>): AppSettings {

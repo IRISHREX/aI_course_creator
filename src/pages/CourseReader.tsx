@@ -24,7 +24,7 @@ import { PlayModeThreeBackground } from "@/components/PlayModeThreeBackground";
 import { VoiceSettingsPopover } from "@/components/VoiceSettingsPopover";
 import { BackgroundMusicControl } from "@/components/BackgroundMusicControl";
 import { playLessonSound } from "@/lib/lessonExperience";
-import { useVoicePrefs, useSpeechVoices, pickVoice } from "@/lib/voicePrefs";
+import { AI_NEURAL_VOICES, useVoicePrefs, useSpeechVoices, pickVoice } from "@/lib/voicePrefs";
 import { useCourseSettings, type LessonVisualStyle, type ProTransitionId, type ProTransitionMode } from "@/lib/appSettings";
 import { hasPresentation, type PresentationSlide } from "@/lib/lessonPresentation";
 import { languageByCode, normalizeTranslations } from "@/lib/lessonLanguages";
@@ -240,6 +240,7 @@ export default function CourseReader() {
     wordIdx: number;
     onDone?: () => void;
     onWordChar?: (charIndex: number) => void;
+    voiceOverride?: string;
   }>({ fullText: "", wordIdx: 0 });
   const resumeBookmarkRef = useRef<{
     slideId: string;
@@ -421,6 +422,29 @@ export default function CourseReader() {
     }
     return selectedProTransitions[0] || "typewriter";
   }, [activeItem, proTransitionMode, selectedProTransitions, slideIndex]);
+
+  const proVoiceJumbleEnabled = courseSettings.proVoiceJumbleEnabled === true;
+  const selectedProVoices: string[] =
+    courseSettings.proVoicePool && courseSettings.proVoicePool.length > 0
+      ? courseSettings.proVoicePool
+      : ["en-US-AriaNeural", "en-US-GuyNeural"];
+
+  const toggleProVoice = (voiceId: string) => {
+    const exists = selectedProVoices.includes(voiceId);
+    if (exists && selectedProVoices.length === 1) return;
+    const next = exists
+      ? selectedProVoices.filter((v) => v !== voiceId)
+      : [...selectedProVoices, voiceId];
+    setCourseSettingsValue({ ...courseSettings, proVoicePool: next });
+  };
+
+  const pickProVoice = useCallback((idx: number): string | undefined => {
+    if (!proVoiceJumbleEnabled || selectedProVoices.length === 0) return effectiveAiVoice;
+    const langPrefix = `${effectiveLang.toLowerCase()}-`;
+    const matching = selectedProVoices.filter((v) => v.toLowerCase().startsWith(langPrefix));
+    const pool = matching.length > 0 ? matching : selectedProVoices;
+    return pool[(idx * 5 + slideIndex * 3) % pool.length];
+  }, [effectiveAiVoice, effectiveLang, proVoiceJumbleEnabled, selectedProVoices, slideIndex]);
 
   const updateVisualStyle = (lessonVisualStyle: LessonVisualStyle) => {
     setCourseSettingsValue({ ...courseSettings, lessonGraphicsEnabled: true, lessonVisualStyle });
@@ -636,14 +660,15 @@ export default function CourseReader() {
     setActiveMindmapKey(null);
   }, [current, proMode, slideLines]);
 
-  const prefetchTts = useCallback((rawText?: string) => {
+  const prefetchTts = useCallback((rawText?: string, voiceOverride?: string) => {
     if (!aiVoiceEnabled || !rawText?.trim()) return;
     if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+    const targetVoice = voiceOverride ?? effectiveAiVoice;
     const normalizedKey = rawText.replace(/\s+/g, " ").trim().slice(0, 2500);
-    const cacheKey = `${effectiveLang}::${effectiveAiVoice || "auto"}::${normalizedKey}`;
+    const cacheKey = `${effectiveLang}::${targetVoice || "auto"}::${normalizedKey}`;
     if (!normalizedKey || ttsUrlCacheRef.current.has(cacheKey)) return;
     backendApi.media
-      .synthesizeTts(normalizedKey, { lang: effectiveLang, voice: effectiveAiVoice })
+      .synthesizeTts(normalizedKey, { lang: effectiveLang, voice: targetVoice })
       .then((res) => {
         if (res.url) ttsUrlCacheRef.current.set(cacheKey, res.url);
       })
@@ -657,6 +682,7 @@ export default function CourseReader() {
     onWordChar?: (charIndex: number) => void,
     wordOffset = 0,
     fullLineText?: string,
+    voiceOverride?: string,
   ) => {
     if (!supported || !text.trim()) {
       onDone();
@@ -683,6 +709,7 @@ export default function CourseReader() {
       wordIdx: wordOffset,
       onDone,
       onWordChar,
+      voiceOverride,
     };
 
     const runBrowserSpeech = () => {
@@ -755,15 +782,16 @@ export default function CourseReader() {
     };
 
     if (aiVoiceEnabled && (typeof navigator === "undefined" || navigator.onLine !== false)) {
+      const targetVoice = voiceOverride ?? effectiveAiVoice;
       const normalizedKey = text.replace(/\s+/g, " ").trim().slice(0, 2500);
-      const cacheKey = `${effectiveLang}::${effectiveAiVoice || "auto"}::${normalizedKey}`;
+      const cacheKey = `${effectiveLang}::${targetVoice || "auto"}::${normalizedKey}`;
       setTypedWordCount(Math.max(1, wordOffset + 1));
 
       (async () => {
         try {
           let audioSrc = ttsUrlCacheRef.current.get(cacheKey);
           if (!audioSrc) {
-            const res = await backendApi.media.synthesizeTts(normalizedKey, { lang: effectiveLang, voice: effectiveAiVoice });
+            const res = await backendApi.media.synthesizeTts(normalizedKey, { lang: effectiveLang, voice: targetVoice });
             if (readTokenRef.current !== token) return;
             if (res.url) {
               audioSrc = res.url;
@@ -860,6 +888,7 @@ export default function CourseReader() {
       active.onWordChar,
       clampedIdx,
       active.fullText,
+      active.voiceOverride,
     );
   }, [courseSettings.lessonSoundsEnabled, speakUtteranceWithWordTracking, supported]);
 
@@ -912,7 +941,9 @@ export default function CourseReader() {
         const words = item.text.trim().split(/\s+/).filter(Boolean);
         const clampedStart = Math.max(0, Math.min(words.length - 1, startWordIdx));
         const textToSpeak = clampedStart > 0 ? words.slice(clampedStart).join(" ") : item.text;
-        if (slideLines[idx + 1]?.text) prefetchTts(slideLines[idx + 1].text);
+        const lineVoice = pickProVoice(idx);
+        const nextVoice = slideLines[idx + 1] ? pickProVoice(idx + 1) : undefined;
+        if (slideLines[idx + 1]?.text) prefetchTts(slideLines[idx + 1].text, nextVoice);
         stepTimerRef.current = window.setTimeout(() => {
           if (readTokenRef.current !== token) return;
           speakUtteranceWithWordTracking(
@@ -926,6 +957,7 @@ export default function CourseReader() {
             undefined,
             clampedStart,
             item.text,
+            lineVoice,
           );
         }, startDelay);
       };
@@ -1370,6 +1402,43 @@ export default function CourseReader() {
                         }}
                       >
                         {item.label}
+                      </Button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-2 border-t border-border/50 pt-3">
+                <div className="flex items-center justify-between gap-2">
+                  <Label className="text-xs font-semibold">Pro AI Voice Jumble</Label>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={proVoiceJumbleEnabled ? "neon" : "outline"}
+                    className="h-7 px-2.5 text-xs"
+                    disabled={!aiVoiceEnabled}
+                    onClick={() => setCourseSettingsValue({ ...courseSettings, proVoiceJumbleEnabled: !proVoiceJumbleEnabled })}
+                  >
+                    <Shuffle className="mr-1 h-3 w-3" />
+                    {proVoiceJumbleEnabled ? "On" : "Off"}
+                  </Button>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {AI_NEURAL_VOICES.map((v) => {
+                    const picked = selectedProVoices.includes(v.id);
+                    const shortLabel = v.label.replace(" — ", " · ").replace("English ", "");
+                    return (
+                      <Button
+                        key={v.id}
+                        type="button"
+                        size="sm"
+                        variant={picked ? "neon" : "outline"}
+                        disabled={!aiVoiceEnabled}
+                        className="h-7 justify-start truncate px-2 text-[10px]"
+                        onClick={() => toggleProVoice(v.id)}
+                        title={v.label}
+                      >
+                        {shortLabel}
                       </Button>
                     );
                   })}
