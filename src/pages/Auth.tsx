@@ -12,7 +12,7 @@ import { Clock, Radio } from "lucide-react";
 export default function Auth() {
   const nav = useNavigate();
   const [searchParams] = useSearchParams();
-  const { user } = useAuth();
+  const { user, refresh } = useAuth();
   const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -45,13 +45,16 @@ export default function Auth() {
   }, [searchParams, nav]);
 
   useEffect(() => {
-    const redirect = searchParams.get("redirect") || "/";
+    const rawRedirect = searchParams.get("redirect") || "/";
+    const redirect = rawRedirect === "/auth" ? "/" : rawRedirect;
     if (user && !searchParams.get("invite")) nav(redirect, { replace: true });
   }, [user, nav, searchParams]);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
+    const rawRedirect = searchParams.get("redirect") || "/";
+    const redirect = rawRedirect === "/auth" ? "/" : rawRedirect;
     try {
       if (mode === "signup") {
         const { error } = await backendApi.auth.signUp({
@@ -62,11 +65,15 @@ export default function Auth() {
           },
         });
         if (error) throw error;
+        await refresh();
         toast.success("Account created. You're in!");
+        nav(redirect, { replace: true });
       } else {
         const { error } = await backendApi.auth.signInWithPassword({ email, password });
         if (error) throw error;
+        await refresh();
         toast.success("Welcome back!");
+        nav(redirect, { replace: true });
       }
     } catch (err: any) {
       toast.error(err.message || "Auth failed");
