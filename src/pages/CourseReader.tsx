@@ -23,6 +23,8 @@ import ThreePageBackground from "@/components/ThreePageBackground";
 import { PlayModeThreeBackground } from "@/components/PlayModeThreeBackground";
 import { VoiceSettingsPopover } from "@/components/VoiceSettingsPopover";
 import { BackgroundMusicControl } from "@/components/BackgroundMusicControl";
+import { ThemeSwitcher } from "@/components/ThemeSwitcher";
+import { SoundControl } from "@/components/SoundControl";
 import { playLessonSound } from "@/lib/lessonExperience";
 import { AI_NEURAL_VOICES, useVoicePrefs, useSpeechVoices, pickVoice } from "@/lib/voicePrefs";
 import { useCourseSettings, type LessonVisualStyle, type ProTransitionId, type ProTransitionMode } from "@/lib/appSettings";
@@ -1301,6 +1303,8 @@ export default function CourseReader() {
           </div>
 
           <BackgroundMusicControl active={speechState === "playing"} triggerClassName="rounded-full border border-white/15 bg-white/5 text-white/85 hover:bg-white/15 hover:text-white" />
+          <SoundControl triggerClassName="h-8 w-8 rounded-full border border-white/15 bg-white/5 text-white/85 hover:bg-white/15 hover:text-white" />
+          <ThemeSwitcher triggerClassName="h-8 w-8 rounded-full border border-white/15 bg-white/5 text-white/85 hover:bg-white/15 hover:text-white" />
 
           <Popover>
             <PopoverTrigger asChild>

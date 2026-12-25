@@ -4,6 +4,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useIsAdmin } from "@/hooks/useAdmin";
 import { Button } from "@/components/ui/button";
 import { ThemeSwitcher } from "@/components/ThemeSwitcher";
+import { SoundControl } from "@/components/SoundControl";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 export const TopNav = () => {
@@ -53,6 +54,7 @@ export const TopNav = () => {
         </nav>
 
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+          <SoundControl />
           <ThemeSwitcher />
           {user ? (
             <>

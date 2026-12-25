@@ -26,6 +26,11 @@ export function LessonTerrainBackground({ className, paused = false }: LessonTer
   const palette = useMemo(() => {
     if (theme === "dark") return { fog: 0x05070f, colors: [0xffffff] };
     if (theme === "light") return { fog: 0xf8fbff, colors: [0x00ff66] };
+    if (theme === "retro") return { fog: 0x030c03, colors: [0x22ff44, 0xd4ff00] };
+    if (theme === "futuristic") return { fog: 0x0d061c, colors: [0xa855f7, 0x3b82f6, 0xfacc15, 0x22c55e] };
+    if (theme === "meta") return { fog: 0x0b141a, colors: [0x25d366, 0x0866ff, 0xe1306c] };
+    if (theme === "doom") return { fog: 0x120505, colors: [0xff2414, 0xff7b00] };
+    if (theme === "paper") return { fog: 0xf3ead8, colors: [0x9e5023, 0x5c3a21] };
     return { fog: 0x05070f, colors: [0xff2038, 0x00a6ff] };
   }, [theme]);
 
@@ -85,7 +90,7 @@ export function LessonTerrainBackground({ className, paused = false }: LessonTer
       const material = new THREE.MeshBasicMaterial({
         color,
         transparent: true,
-        opacity: theme === "light" ? 0.55 : 0.42,
+        opacity: theme === "light" ? 0.55 : theme === "futuristic" ? 0.28 : theme === "meta" ? 0.32 : 0.42,
         wireframe: true,
       });
       const mesh = new THREE.Mesh(geometry, material);

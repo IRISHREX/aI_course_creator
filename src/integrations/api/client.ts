@@ -2833,6 +2833,12 @@ ${JSON.stringify(topicList.slice(0, 80))}`;
         body: JSON.stringify(payload),
       }) as Promise<{ ok: boolean; link: any; token: string; url: string }>;
     },
+    async reloadLink(id: string, payload: { expiresInDays?: number | null } = {}) {
+      return api(`/connector/links/${encodeURIComponent(id)}/reload`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }) as Promise<{ ok: boolean; link: any; token: string; url: string }>;
+    },
     async revokeLink(id: string) {
       return api(`/connector/links/${encodeURIComponent(id)}`, { method: "DELETE" }) as Promise<{ ok: boolean }>;
     },

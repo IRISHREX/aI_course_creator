@@ -6,7 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Slider } from "@/components/ui/slider";
 import { backendApi } from "@/integrations/api/client";
-import { getCustomSoundUrl, playLessonSound, setCustomSoundUrl } from "@/lib/lessonExperience";
+import { getCustomSoundUrl, playLessonSound, setCustomSoundUrl, useSoundSettings } from "@/lib/lessonExperience";
 
 type MusicTrack = { key: string; name: string; url: string; size: number };
 
@@ -37,6 +37,7 @@ export function BackgroundMusicControl({
     return Number.isFinite(v) && v >= 0 && v <= 1 ? v : 0.22;
   });
   const [whooshUrl, setWhooshUrl] = useState(() => getCustomSoundUrl("whoosh"));
+  const [soundSettings] = useSoundSettings();
 
   useEffect(() => {
     backendApi.media
@@ -63,19 +64,19 @@ export function BackgroundMusicControl({
   useEffect(() => {
     const el = audioRef.current;
     if (!el) return;
-    el.volume = volume;
-    if (active && enabled && selectedUrl) {
+    el.volume = Math.min(1, Math.max(0, volume * soundSettings.volume));
+    if (active && enabled && soundSettings.enabled && selectedUrl) {
       if (el.src !== selectedUrl) el.src = selectedUrl;
       el.loop = !shuffle || tracks.length <= 1;
       el.play().catch(() => undefined);
     } else {
       el.pause();
     }
-  }, [active, enabled, selectedUrl, shuffle, tracks.length, volume]);
+  }, [active, enabled, selectedUrl, shuffle, soundSettings.enabled, soundSettings.volume, tracks.length, volume]);
 
   const handleTrackEnded = useCallback(() => {
     const el = audioRef.current;
-    if (!el || !active || !enabled) return;
+    if (!el || !active || !enabled || !soundSettings.enabled) return;
     if (shuffle && tracks.length > 1) {
       const others = tracks.filter((t) => t.url !== selectedUrl);
       const next = others[Math.floor(Math.random() * others.length)] || tracks[0];

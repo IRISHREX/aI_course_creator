@@ -10,6 +10,8 @@ import ThreePageBackground from "@/components/ThreePageBackground";
 import { tokenizeWords } from "@/components/KaraokeReadMode";
 import { VoiceSettingsPopover } from "@/components/VoiceSettingsPopover";
 import { BackgroundMusicControl } from "@/components/BackgroundMusicControl";
+import { SoundControl } from "@/components/SoundControl";
+import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 import { playLessonSound } from "@/lib/lessonExperience";
 import { useVoicePrefs, useSpeechVoices, pickVoice, speechLangMap } from "@/lib/voicePrefs";
 import { cn } from "@/lib/utils";
@@ -256,6 +258,8 @@ export function PlayMode({ open, onClose, title, subtitle, slides, lang = "en", 
           </div>
           <div className="flex items-center gap-1">
             <BackgroundMusicControl active={open} />
+            <SoundControl triggerClassName="h-8 w-8 text-white/70 hover:bg-white/10 hover:text-white" />
+            <ThemeSwitcher triggerClassName="h-8 w-8 text-white/70 hover:bg-white/10 hover:text-white" />
             <Button variant="ghost" size="icon" className="h-9 w-9 text-white/70 hover:text-white" onClick={toggleFullscreen} aria-label="Toggle fullscreen">
               {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
             </Button>

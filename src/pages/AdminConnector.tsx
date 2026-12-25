@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Bot, CheckCircle2, Copy, Database, Link2, Loader2, Plus, RefreshCw, Send, ShieldCheck, Sparkles, Terminal, Trash2, Wrench, XCircle } from "lucide-react";
+import { Bot, CheckCircle2, Copy, Database, Link2, Loader2, Plus, RefreshCw, RotateCw, Send, ShieldCheck, Sparkles, Terminal, Trash2, Wrench, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { backendApi } from "@/integrations/api/client";
 import { useIsAdmin } from "@/hooks/useAdmin";
@@ -72,7 +72,9 @@ export default function AdminConnector() {
   const [linkLabel, setLinkLabel] = useState("External AI Connector");
   const [linkExpiryDays, setLinkExpiryDays] = useState<string>("30");
   const [linkBusy, setLinkBusy] = useState(false);
+  const [reloadingLinkId, setReloadingLinkId] = useState<string | null>(null);
   const [generatedUrl, setGeneratedUrl] = useState<string>("");
+  const [generatedLinkId, setGeneratedLinkId] = useState<string | null>(null);
 
   const loadOverview = async () => {
     setLoadingOverview(true);
@@ -101,6 +103,7 @@ export default function AdminConnector() {
         expiresInDays: Number.isFinite(days) && days > 0 ? Math.round(days) : null,
       });
       setGeneratedUrl(res.url);
+      setGeneratedLinkId(res.link?.id || null);
       toast.success("Protected AI Connector link generated");
       await loadOverview();
     } catch (e: any) {
@@ -110,10 +113,31 @@ export default function AdminConnector() {
     }
   };
 
+  const reloadProtectedLink = async (id: string) => {
+    setLinkBusy(true);
+    setReloadingLinkId(id);
+    try {
+      const res = await backendApi.connector.reloadLink(id);
+      setGeneratedUrl(res.url);
+      setGeneratedLinkId(res.link?.id || id);
+      toast.success("Connector link regenerated — old link invalidated");
+      await loadOverview();
+    } catch (e: any) {
+      toast.error(e?.message || "Failed to reload connector link");
+    } finally {
+      setReloadingLinkId(null);
+      setLinkBusy(false);
+    }
+  };
+
   const revokeProtectedLink = async (id: string) => {
     setLinkBusy(true);
     try {
       await backendApi.connector.revokeLink(id);
+      if (generatedLinkId === id) {
+        setGeneratedUrl("");
+        setGeneratedLinkId(null);
+      }
       toast.success("Connector link revoked");
       await loadOverview();
     } catch (e: any) {
@@ -372,6 +396,19 @@ export default function AdminConnector() {
                   >
                     <Copy className="mr-1 h-3.5 w-3.5" /> Copy AI Prompt
                   </Button>
+                  {generatedLinkId && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => reloadProtectedLink(generatedLinkId)}
+                      disabled={linkBusy}
+                      title="Regenerate link and invalidate the old link"
+                    >
+                      <RotateCw className={`mr-1 h-3.5 w-3.5 ${reloadingLinkId === generatedLinkId ? "animate-spin" : ""}`} />
+                      Reload Link
+                    </Button>
+                  )}
                 </div>
               </div>
             )}
@@ -398,9 +435,22 @@ export default function AdminConnector() {
                             {lk.expiresAt ? ` · Expires ${new Date(lk.expiresAt).toLocaleDateString()}` : " · No expiry"}
                           </div>
                         </div>
-                        <Button type="button" size="sm" variant="destructive" onClick={() => revokeProtectedLink(lk.id)} disabled={linkBusy}>
-                          <Trash2 className="mr-1 h-3.5 w-3.5" /> Revoke
-                        </Button>
+                        <div className="flex items-center gap-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => reloadProtectedLink(lk.id)}
+                            disabled={linkBusy}
+                            title="Regenerate link and automatically invalidate the old link"
+                          >
+                            <RotateCw className={`mr-1 h-3.5 w-3.5 ${reloadingLinkId === lk.id ? "animate-spin" : ""}`} />
+                            Reload
+                          </Button>
+                          <Button type="button" size="sm" variant="destructive" onClick={() => revokeProtectedLink(lk.id)} disabled={linkBusy}>
+                            <Trash2 className="mr-1 h-3.5 w-3.5" /> Revoke
+                          </Button>
+                        </div>
                       </div>
                     );
                   })}

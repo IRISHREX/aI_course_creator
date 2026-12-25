@@ -1,12 +1,46 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
+import { useTheme, type ThemeName } from "@/hooks/useTheme";
 import { cn } from "@/lib/utils";
+
+function getBackgroundColors(theme: ThemeName) {
+  if (theme === "futuristic") {
+    return {
+      rings: [0xb45eff, 0x3b82f6, 0x22c55e],
+      dots: 0xfacc15,
+    };
+  }
+  if (theme === "meta") {
+    return {
+      rings: [0x25d366, 0x0866ff, 0xe1306c],
+      dots: 0xfcaf45,
+    };
+  }
+  return {
+    rings: [0x38e8ff, 0x38e8ff, 0x38e8ff],
+    dots: 0x9b5cff,
+  };
+}
 
 const ThreePageBackground = ({ className, paused = false }: { className?: string; paused?: boolean }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
   const resumeRef = useRef<(() => void) | null>(null);
+  const { theme } = useTheme();
+  const themeRef = useRef(theme);
+  themeRef.current = theme;
+  const materialsRef = useRef<{ ringMaterials: THREE.LineBasicMaterial[]; dotMaterial: THREE.PointsMaterial } | null>(null);
+
+  useEffect(() => {
+    const mats = materialsRef.current;
+    if (!mats) return;
+    const colors = getBackgroundColors(theme);
+    mats.ringMaterials.forEach((mat, index) => {
+      mat.color.setHex(colors.rings[index % colors.rings.length]);
+    });
+    mats.dotMaterial.color.setHex(colors.dots);
+  }, [theme]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -27,13 +61,16 @@ const ThreePageBackground = ({ className, paused = false }: { className?: string
     const group = new THREE.Group();
     scene.add(group);
 
-    const material = new THREE.LineBasicMaterial({
-      color: 0x38e8ff,
-      transparent: true,
-      opacity: 0.18,
-    });
+    const initialColors = getBackgroundColors(themeRef.current);
+    const ringMaterials: THREE.LineBasicMaterial[] = [];
 
     const rings = [4.5, 7, 10].map((radius, index) => {
+      const material = new THREE.LineBasicMaterial({
+        color: initialColors.rings[index % initialColors.rings.length],
+        transparent: true,
+        opacity: 0.2,
+      });
+      ringMaterials.push(material);
       const points = new THREE.EllipseCurve(0, 0, radius, radius * 0.55, 0, Math.PI * 2, false, 0)
         .getPoints(160);
       const geometry = new THREE.BufferGeometry().setFromPoints(points);
@@ -53,13 +90,15 @@ const ThreePageBackground = ({ className, paused = false }: { className?: string
       positions[i * 3 + 2] = (Math.random() - 0.5) * 12;
     }
     dotGeometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-    const dots = new THREE.Points(dotGeometry, new THREE.PointsMaterial({
-      color: 0x9b5cff,
+    const dotMaterial = new THREE.PointsMaterial({
+      color: initialColors.dots,
       size: 0.035,
       transparent: true,
-      opacity: 0.45,
-    }));
+      opacity: 0.5,
+    });
+    const dots = new THREE.Points(dotGeometry, dotMaterial);
     scene.add(dots);
+    materialsRef.current = { ringMaterials, dotMaterial };
 
     const resize = () => {
       const width = Math.max(1, container.clientWidth);
@@ -110,6 +149,7 @@ const ThreePageBackground = ({ className, paused = false }: { className?: string
     if (!pausedRef.current) frame = requestAnimationFrame(render);
 
     return () => {
+      materialsRef.current = null;
       resumeRef.current = null;
       cancelAnimationFrame(frame);
       document.removeEventListener("visibilitychange", onVisibilityChange);
@@ -117,8 +157,8 @@ const ThreePageBackground = ({ className, paused = false }: { className?: string
       observer.disconnect();
       rings.forEach((ring) => ring.geometry.dispose());
       dotGeometry.dispose();
-      material.dispose();
-      (dots.material as THREE.Material).dispose();
+      ringMaterials.forEach((mat) => mat.dispose());
+      dotMaterial.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
       renderer.domElement.remove();

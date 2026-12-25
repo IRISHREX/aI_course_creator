@@ -1,5 +1,41 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
+import { useTheme, type ThemeName } from "@/hooks/useTheme";
+
+const DEFAULT_SPHERE_PALETTE = [
+  "#0ea5e9", // sky blue
+  "#6366f1", // indigo
+  "#8b5cf6", // violet
+  "#10b981", // emerald
+  "#f59e0b", // amber
+  "#ec4899", // pink
+];
+
+const FUTURISTIC_SPHERE_PALETTE = [
+  "#b45eff", // violet
+  "#3b82f6", // blue
+  "#facc15", // yellow
+  "#22c55e", // green
+];
+
+const META_SPHERE_PALETTE = [
+  "#25d366", // WhatsApp emerald
+  "#00a884", // WhatsApp teal
+  "#0866ff", // Facebook blue
+  "#833ab4", // Instagram purple
+  "#e1306c", // Instagram magenta
+  "#fcaf45", // Instagram amber
+];
+
+function getSpherePalette(theme: ThemeName) {
+  const hexes =
+    theme === "futuristic"
+      ? FUTURISTIC_SPHERE_PALETTE
+      : theme === "meta"
+        ? META_SPHERE_PALETTE
+        : DEFAULT_SPHERE_PALETTE;
+  return hexes.map((hex) => new THREE.Color(hex));
+}
 
 function createLinePoints(x1: number, y1: number, x2: number, y2: number, count: number) {
   const points: { x: number; y: number }[] = [];
@@ -106,6 +142,20 @@ function buildSOHELPoints(radius: number, total: number) {
 
 const ThreeSphereHome = () => {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const { theme } = useTheme();
+  const themeRef = useRef(theme);
+  themeRef.current = theme;
+  const particleMeshRef = useRef<{ mesh: THREE.InstancedMesh; count: number } | null>(null);
+
+  useEffect(() => {
+    const entry = particleMeshRef.current;
+    if (!entry) return;
+    const palette = getSpherePalette(theme);
+    for (let i = 0; i < entry.count; i += 1) {
+      entry.mesh.setColorAt(i, palette[i % palette.length]);
+    }
+    if (entry.mesh.instanceColor) entry.mesh.instanceColor.needsUpdate = true;
+  }, [theme]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -140,14 +190,7 @@ const ThreeSphereHome = () => {
       depthWrite: false,
     });
 
-    const palette = [
-      new THREE.Color("#0ea5e9"), // sky blue
-      new THREE.Color("#6366f1"), // indigo
-      new THREE.Color("#8b5cf6"), // violet
-      new THREE.Color("#10b981"), // emerald
-      new THREE.Color("#f59e0b"), // amber
-      new THREE.Color("#ec4899"), // pink
-    ];
+    const palette = getSpherePalette(themeRef.current);
 
     const compact = window.matchMedia("(max-width: 1023px)").matches;
     const pitchSegments = compact ? 36 : 60;
@@ -211,6 +254,7 @@ const ThreeSphereHome = () => {
     }
     particleMesh.instanceMatrix.needsUpdate = true;
     if (particleMesh.instanceColor) particleMesh.instanceColor.needsUpdate = true;
+    particleMeshRef.current = { mesh: particleMesh, count: particles };
 
     const resize = () => {
       const width = Math.max(1, container.clientWidth);
@@ -277,6 +321,7 @@ const ThreeSphereHome = () => {
     render();
 
     return () => {
+      particleMeshRef.current = null;
       cancelAnimationFrame(frame);
       window.removeEventListener("mousemove", onMouseMove);
       document.removeEventListener("visibilitychange", onVisibilityChange);
