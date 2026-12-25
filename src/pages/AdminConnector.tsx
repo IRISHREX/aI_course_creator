@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Bot, CheckCircle2, Database, Loader2, RefreshCw, Send, Sparkles, Terminal, Wrench, XCircle } from "lucide-react";
+import { Bot, CheckCircle2, Copy, Database, Link2, Loader2, Plus, RefreshCw, Send, ShieldCheck, Sparkles, Terminal, Trash2, Wrench, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { backendApi } from "@/integrations/api/client";
 import { useIsAdmin } from "@/hooks/useAdmin";
@@ -67,16 +67,68 @@ export default function AdminConnector() {
   const [writeId, setWriteId] = useState("");
   const [writeJson, setWriteJson] = useState('{\n  "title": ""\n}');
 
+  // Protected Connector Links state
+  const [links, setLinks] = useState<Array<{ id: string; label: string; tokenPreview: string; courseId?: string | null; active: boolean; lastUsedAt?: string; expiresAt?: string | null; createdAt: string }>>([]);
+  const [linkLabel, setLinkLabel] = useState("External AI Connector");
+  const [linkExpiryDays, setLinkExpiryDays] = useState<string>("30");
+  const [linkBusy, setLinkBusy] = useState(false);
+  const [generatedUrl, setGeneratedUrl] = useState<string>("");
+
   const loadOverview = async () => {
     setLoadingOverview(true);
     try {
-      const data = await backendApi.connector.overview();
+      const [data, linksRes] = await Promise.all([
+        backendApi.connector.overview(),
+        backendApi.connector.listLinks().catch(() => ({ links: [] })),
+      ]);
       setStats(data.stats);
       setCourses(data.courses || []);
+      setLinks(linksRes.links || []);
     } catch (e: any) {
       toast.error(e?.message || "Failed to load connector overview");
     } finally {
       setLoadingOverview(false);
+    }
+  };
+
+  const generateProtectedLink = async () => {
+    setLinkBusy(true);
+    try {
+      const days = Number(linkExpiryDays);
+      const res = await backendApi.connector.createLink({
+        label: linkLabel.trim() || "External AI Connector",
+        courseId: selectedCourseId !== "all" ? selectedCourseId : null,
+        expiresInDays: Number.isFinite(days) && days > 0 ? Math.round(days) : null,
+      });
+      setGeneratedUrl(res.url);
+      toast.success("Protected AI Connector link generated");
+      await loadOverview();
+    } catch (e: any) {
+      toast.error(e?.message || "Failed to generate connector link");
+    } finally {
+      setLinkBusy(false);
+    }
+  };
+
+  const revokeProtectedLink = async (id: string) => {
+    setLinkBusy(true);
+    try {
+      await backendApi.connector.revokeLink(id);
+      toast.success("Connector link revoked");
+      await loadOverview();
+    } catch (e: any) {
+      toast.error(e?.message || "Failed to revoke link");
+    } finally {
+      setLinkBusy(false);
+    }
+  };
+
+  const copyText = async (text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success(`${label} copied`);
+    } catch {
+      toast.error("Copy failed");
     }
   };
 
@@ -255,11 +307,108 @@ export default function AdminConnector() {
         </div>
       )}
 
-      <Tabs defaultValue="ai">
+      <Tabs defaultValue="links">
         <TabsList>
-          <TabsTrigger value="ai" className="gap-1.5"><Sparkles className="h-3.5 w-3.5" /> AI Connector</TabsTrigger>
+          <TabsTrigger value="links" className="gap-1.5"><Link2 className="h-3.5 w-3.5" /> Protected AI Links</TabsTrigger>
+          <TabsTrigger value="ai" className="gap-1.5"><Sparkles className="h-3.5 w-3.5" /> Built-in AI Agent</TabsTrigger>
           <TabsTrigger value="db" className="gap-1.5"><Database className="h-3.5 w-3.5" /> Direct DB Read / Write</TabsTrigger>
         </TabsList>
+
+        <TabsContent value="links" className="mt-4 space-y-4">
+          <div className="glass rounded-2xl p-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="font-semibold text-sm flex items-center gap-1.5">
+                  <ShieldCheck className="h-4 w-4 text-primary" /> Generate Protected Connector Link
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  Paste this protected link into Antigravity, ChatGPT, or any AI agent. It fetches course &amp; lesson JSON on GET and saves modifications back to MongoDB on POST/PUT/PATCH.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-[1fr_140px_auto]">
+              <Input
+                value={linkLabel}
+                onChange={(e) => setLinkLabel(e.target.value)}
+                placeholder="Link label (e.g. Antigravity / ChatGPT)"
+                className="text-xs"
+              />
+              <Select value={linkExpiryDays} onValueChange={setLinkExpiryDays}>
+                <SelectTrigger className="text-xs"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="7">Expires in 7 days</SelectItem>
+                  <SelectItem value="30">Expires in 30 days</SelectItem>
+                  <SelectItem value="90">Expires in 90 days</SelectItem>
+                  <SelectItem value="0">Never expires</SelectItem>
+                </SelectContent>
+              </Select>
+              <Button variant="hero" size="sm" onClick={generateProtectedLink} disabled={linkBusy}>
+                {linkBusy ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Plus className="mr-1.5 h-3.5 w-3.5" />}
+                Generate Link {selectedCourseId !== "all" ? "(Selected Course)" : "(All Courses)"}
+              </Button>
+            </div>
+
+            {generatedUrl && (
+              <div className="rounded-xl border border-primary/40 bg-primary/5 p-3 space-y-2.5">
+                <div className="text-xs font-semibold text-primary">
+                  Your Protected Connector Link (copy now — token is shown only once):
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Input readOnly value={generatedUrl} className="flex-1 font-mono text-xs bg-background/80" />
+                  <Button type="button" size="sm" variant="neon" onClick={() => copyText(generatedUrl, "Connector link")}>
+                    <Copy className="mr-1 h-3.5 w-3.5" /> Copy Link
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      copyText(
+                        `Fetch JSON from this protected course connector link (GET ${generatedUrl}), inspect/modify the courses or topics JSON as requested, and push the updated JSON back via POST/PUT/PATCH to ${generatedUrl}.`,
+                        "AI prompt + link",
+                      )
+                    }
+                  >
+                    <Copy className="mr-1 h-3.5 w-3.5" /> Copy AI Prompt
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-2 border-t border-border/50 pt-3">
+              <div className="text-xs font-semibold text-muted-foreground">Active Links ({links.length})</div>
+              {links.length === 0 ? (
+                <p className="text-xs text-muted-foreground">No connector links generated yet.</p>
+              ) : (
+                <div className="space-y-2">
+                  {links.map((lk) => {
+                    const scopeCourse = lk.courseId ? courses.find((c) => c.id === lk.courseId)?.title || lk.courseId : "All courses";
+                    return (
+                      <div key={lk.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/60 bg-background/50 px-3 py-2 text-xs">
+                        <div className="space-y-0.5">
+                          <div className="font-medium flex items-center gap-2">
+                            <span>{lk.label}</span>
+                            <Badge variant="outline" className="font-mono text-[10px]">{lk.tokenPreview}</Badge>
+                            <Badge variant="secondary" className="text-[10px]">{scopeCourse}</Badge>
+                          </div>
+                          <div className="text-[11px] text-muted-foreground">
+                            Created {new Date(lk.createdAt).toLocaleDateString()}
+                            {lk.lastUsedAt ? ` · Last used ${new Date(lk.lastUsedAt).toLocaleString()}` : " · Never used"}
+                            {lk.expiresAt ? ` · Expires ${new Date(lk.expiresAt).toLocaleDateString()}` : " · No expiry"}
+                          </div>
+                        </div>
+                        <Button type="button" size="sm" variant="destructive" onClick={() => revokeProtectedLink(lk.id)} disabled={linkBusy}>
+                          <Trash2 className="mr-1 h-3.5 w-3.5" /> Revoke
+                        </Button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        </TabsContent>
 
         <TabsContent value="ai" className="mt-4 space-y-4">
           <div className="flex flex-wrap gap-2">

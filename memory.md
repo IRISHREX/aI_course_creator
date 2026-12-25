@@ -192,3 +192,4 @@
 - **Steps**:
   1. Created `backend/src/routes/connector.ts` (mounted at `/connector`, protected by `requireAuth` + `requireRole("admin", "super_admin")`) exposing `GET /connector/overview`, `GET /connector/courses/:courseId`, `GET /connector/db/read`, `POST /connector/db/write` (with `topicVersion` backup), and `POST /connector/ai/execute` (Gemini function-calling agent with read/write/repair/renumber/MCQ/whole-course translation tools).
   2. Added `backendApi.connector` in `frontend/src/integrations/api/client.ts` and built `frontend/src/pages/AdminConnector.tsx` (`/admin/connector` in `AdminLayout.tsx` & `App.tsx`) with AI Connector chat + Direct DB Read/Write tabs.
+  3. Added token-protected AI Connector Links (`connectorLink` schema in `db.ts`, `GET/POST/PUT/PATCH /connector/link/:token`, and admin-only `GET/POST/DELETE /connector/links`) with link generator, copy-prompt, and revoke UI in `AdminConnector.tsx`.

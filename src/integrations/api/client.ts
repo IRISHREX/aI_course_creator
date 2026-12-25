@@ -2811,5 +2811,28 @@ ${JSON.stringify(topicList.slice(0, 80))}`;
         usage?: any;
       }>;
     },
+    async listLinks() {
+      return api("/connector/links") as Promise<{
+        links: Array<{
+          id: string;
+          label: string;
+          tokenPreview: string;
+          courseId?: string | null;
+          active: boolean;
+          lastUsedAt?: string;
+          expiresAt?: string | null;
+          createdAt: string;
+        }>;
+      }>;
+    },
+    async createLink(payload: { label?: string; courseId?: string | null; expiresInDays?: number | null }) {
+      return api("/connector/links", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }) as Promise<{ ok: boolean; link: any; token: string; url: string }>;
+    },
+    async revokeLink(id: string) {
+      return api(`/connector/links/${encodeURIComponent(id)}`, { method: "DELETE" }) as Promise<{ ok: boolean }>;
+    },
   },
 };
