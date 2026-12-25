@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import {
   Bookmark,
   BookOpen,
+  Bot,
   DatabaseBackup,
   FileQuestion,
   LayoutDashboard,
@@ -26,6 +27,7 @@ export function AdminLayout() {
 
   const navItems = [
     { label: "Overview", icon: LayoutDashboard, to: "/admin", end: true },
+    { label: "AI Connector", icon: Bot, to: "/admin/connector" },
     { label: "Upload material", icon: Upload, to: "/admin/upload" },
     { label: "PYQ upload", icon: FileQuestion, to: "/admin/pyq-upload" },
     { label: "Courses", icon: BookOpen, to: "/courses" },

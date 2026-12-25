@@ -185,3 +185,10 @@
 - **Steps**:
   1. Added **AI: create MCQs** / **AI: regenerate MCQs** to `TopicPage.tsx`, `QuizPage.tsx`, and `TopicEdit.tsx` (above Quiz JSON).
   2. Added MCQ count (`X MCQs` / `0 MCQs`) and an admin **Create / Refresh** button (`refreshTopicMcqs`, capped at 10 MCQs max) directly on each lesson card in `CourseDetail.tsx`.
+
+## Memory Entry — Admin-Only Direct DB Endpoints & AI Connector
+- **Requester**: sohel
+- **State**: completed
+- **Steps**:
+  1. Created `backend/src/routes/connector.ts` (mounted at `/connector`, protected by `requireAuth` + `requireRole("admin", "super_admin")`) exposing `GET /connector/overview`, `GET /connector/courses/:courseId`, `GET /connector/db/read`, `POST /connector/db/write` (with `topicVersion` backup), and `POST /connector/ai/execute` (Gemini function-calling agent with read/write/repair/renumber/MCQ/whole-course translation tools).
+  2. Added `backendApi.connector` in `frontend/src/integrations/api/client.ts` and built `frontend/src/pages/AdminConnector.tsx` (`/admin/connector` in `AdminLayout.tsx` & `App.tsx`) with AI Connector chat + Direct DB Read/Write tabs.

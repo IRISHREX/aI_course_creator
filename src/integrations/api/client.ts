@@ -2730,4 +2730,86 @@ ${JSON.stringify(topicList.slice(0, 80))}`;
       };
     },
   },
+  connector: {
+    async overview() {
+      return api("/connector/overview") as Promise<{
+        stats: { courses: number; topics: number; pyqs: number };
+        courses: Array<{
+          id: string;
+          slug: string;
+          title: string;
+          coverEmoji?: string;
+          generationStatus?: string;
+          topicCount: number;
+          brokenCount: number;
+          missingQuizCount: number;
+          languages: string[];
+        }>;
+      }>;
+    },
+    async courseDetails(courseId: string) {
+      return api(`/connector/courses/${encodeURIComponent(courseId)}`) as Promise<{
+        course: any;
+        topics: Array<{
+          id: string;
+          slug: string;
+          unit: number;
+          orderIndex: number;
+          title: string;
+          summary: string;
+          generationStatus: string;
+          blockCount: number;
+          quizCount: number;
+          hasMindmap: boolean;
+          languages: string[];
+          isBroken: boolean;
+        }>;
+      }>;
+    },
+    async dbRead(params: {
+      collection: "courses" | "topics" | "course_pyq" | "topic_versions" | "bookmarks" | "topic_progress" | "users";
+      id?: string;
+      courseId?: string;
+      topicId?: string;
+      slug?: string;
+      limit?: number;
+    }) {
+      const qs = new URLSearchParams();
+      qs.set("collection", params.collection);
+      if (params.id) qs.set("id", params.id);
+      if (params.courseId) qs.set("courseId", params.courseId);
+      if (params.topicId) qs.set("topicId", params.topicId);
+      if (params.slug) qs.set("slug", params.slug);
+      if (params.limit) qs.set("limit", String(params.limit));
+      return api(`/connector/db/read?${qs.toString()}`) as Promise<{ collection: string; count: number; rows: any[] }>;
+    },
+    async dbWrite(payload: {
+      collection: "courses" | "topics" | "course_pyq";
+      action: "create" | "update" | "delete";
+      id?: string;
+      data?: Record<string, any>;
+      versionNote?: string;
+    }) {
+      return api("/connector/db/write", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }) as Promise<{ ok: boolean; collection: string; action: string; record?: any; id?: string }>;
+    },
+    async executeAi(payload: {
+      prompt: string;
+      courseId?: string;
+      topicId?: string;
+      history?: Array<{ role: "user" | "assistant"; content: string }>;
+    }) {
+      return api("/connector/ai/execute", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }) as Promise<{
+        ok: boolean;
+        reply: string;
+        actionsTaken: Array<{ tool: string; summary: string; ok: boolean }>;
+        usage?: any;
+      }>;
+    },
+  },
 };
