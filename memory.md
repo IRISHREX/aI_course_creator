@@ -193,3 +193,12 @@
   1. Created `backend/src/routes/connector.ts` (mounted at `/connector`, protected by `requireAuth` + `requireRole("admin", "super_admin")`) exposing `GET /connector/overview`, `GET /connector/courses/:courseId`, `GET /connector/db/read`, `POST /connector/db/write` (with `topicVersion` backup), and `POST /connector/ai/execute` (Gemini function-calling agent with read/write/repair/renumber/MCQ/whole-course translation tools).
   2. Added `backendApi.connector` in `frontend/src/integrations/api/client.ts` and built `frontend/src/pages/AdminConnector.tsx` (`/admin/connector` in `AdminLayout.tsx` & `App.tsx`) with AI Connector chat + Direct DB Read/Write tabs.
   3. Added token-protected AI Connector Links (`connectorLink` schema in `db.ts`, `GET/POST/PUT/PATCH /connector/link/:token`, and admin-only `GET/POST/DELETE /connector/links`) with link generator, copy-prompt, and revoke UI in `AdminConnector.tsx`.
+
+## Memory Entry — Top-Left Content, Pro Mode Settings Split, No-Mindmap Pro Fix & AI TTS Lag Fix
+- **Requester**: sohel
+- **State**: completed
+- **Steps**:
+  1. Moved the lesson list trigger to the top-left of `CourseReader.tsx` with a smaller `h-3.5 w-3.5` icon labeled **Content**, renamed **Read Like a Pro** to **Pro Mode**, and widened the reading stage in `CourseReader.tsx` and `TopicPage.tsx` (`max-w-6xl`).
+  2. Split Settings popover into **Pro Mode Settings** vs **Normal / Highlights Settings** so Pro transitions and AI Voice Jumble only appear in Pro Mode.
+  3. Fixed `slides` in `CourseReader.tsx` and `playReady` in `CourseDetail.tsx` so lessons without mindmaps/presentations still work in Pro Mode using `lessonText(topic)`.
+  4. Added `ttsInFlightRef` promise deduplication and 2-line lookahead prefetch in `CourseReader.tsx` to eliminate AI Voice synthesis pauses/lag between lines.

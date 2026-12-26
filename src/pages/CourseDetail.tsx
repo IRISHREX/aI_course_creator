@@ -135,7 +135,12 @@ export default function CourseDetail() {
   const selectedLessonMindmapCount = selectedLessonMindmaps.length;
   const selectedGeneratedLessonMindmaps = topics.filter((topic) => selectedLessonMindmaps.includes(topic.id) && topic.mindmap);
   const selectedGeneratedLessonMindmapCount = selectedGeneratedLessonMindmaps.length;
-  const playReady = topics.some((topic) => hasPresentation(topic.presentation) || Boolean(topic.mindmap));
+  const playReady = topics.some(
+    (topic) =>
+      hasPresentation(topic.presentation) ||
+      Boolean(topic.mindmap) ||
+      (Array.isArray(topic.content) && topic.content.length > 0),
+  );
   const presentationCount = topics.filter((topic) => hasPresentation(topic.presentation)).length;
 
   const setExportOption = (key: keyof ExportOptions, value: boolean) => {

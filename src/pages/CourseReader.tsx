@@ -235,6 +235,7 @@ export default function CourseReader() {
   const charTimerRef = useRef<number | null>(null);
   const ttsAudioRef = useRef<HTMLAudioElement | null>(null);
   const ttsUrlCacheRef = useRef<Map<string, string>>(new Map());
+  const ttsInFlightRef = useRef<Map<string, Promise<string | null>>>(new Map());
   const lastKeystrokeAtRef = useRef(0);
   const lastWordTickRef = useRef(-1);
   const currentSpokenRef = useRef<{
@@ -271,16 +272,29 @@ export default function CourseReader() {
   const slides = useMemo<PresentationSlide[]>(
     () => topics.flatMap((topic) => {
       if (hasPresentation(topic.presentation)) return topic.presentation.slides;
-      if (!topic.mindmap) return [];
+      if (topic.mindmap) {
+        return [{
+          id: `${topic.id}-mindmap`,
+          topicId: topic.id,
+          topicSlug: topic.slug,
+          eyebrow: `Unit ${topic.unit} / Lesson ${(topic.order_index ?? 0) + 1}`,
+          title: topic.title,
+          layout: "visual" as const,
+          bullets: [],
+          mindmap: topic.mindmap,
+          narration: lessonText(topic),
+        }];
+      }
+      const hasBlocks = Array.isArray(topic.content) && topic.content.length > 0;
+      if (!hasBlocks && !topic.summary?.trim()) return [];
       return [{
-        id: `${topic.id}-mindmap`,
+        id: `${topic.id}-content`,
         topicId: topic.id,
         topicSlug: topic.slug,
         eyebrow: `Unit ${topic.unit} / Lesson ${(topic.order_index ?? 0) + 1}`,
         title: topic.title,
-        layout: "visual" as const,
-        bullets: [],
-        mindmap: topic.mindmap,
+        layout: "summary" as const,
+        bullets: topic.summary ? [topic.summary] : [],
         narration: lessonText(topic),
       }];
     }),
@@ -662,20 +676,41 @@ export default function CourseReader() {
     setActiveMindmapKey(null);
   }, [current, proMode, slideLines]);
 
-  const prefetchTts = useCallback((rawText?: string, voiceOverride?: string) => {
-    if (!aiVoiceEnabled || !rawText?.trim()) return;
-    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+  const resolveTtsAudioSrc = useCallback((rawText: string, voiceOverride?: string): Promise<string | null> => {
+    if (!aiVoiceEnabled || !rawText.trim()) return Promise.resolve(null);
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return Promise.resolve(null);
     const targetVoice = voiceOverride ?? effectiveAiVoice;
     const normalizedKey = rawText.replace(/\s+/g, " ").trim().slice(0, 2500);
+    if (!normalizedKey) return Promise.resolve(null);
     const cacheKey = `${effectiveLang}::${targetVoice || "auto"}::${normalizedKey}`;
-    if (!normalizedKey || ttsUrlCacheRef.current.has(cacheKey)) return;
-    backendApi.media
+    const cached = ttsUrlCacheRef.current.get(cacheKey);
+    if (cached) return Promise.resolve(cached);
+    const existing = ttsInFlightRef.current.get(cacheKey);
+    if (existing) return existing;
+
+    const promise = backendApi.media
       .synthesizeTts(normalizedKey, { lang: effectiveLang, voice: targetVoice })
       .then((res) => {
-        if (res.url) ttsUrlCacheRef.current.set(cacheKey, res.url);
+        const src = res.url
+          ? res.url
+          : res.audioBase64
+            ? `data:${res.mimeType || "audio/mpeg"};base64,${res.audioBase64}`
+            : null;
+        if (src) ttsUrlCacheRef.current.set(cacheKey, src);
+        return src;
       })
-      .catch(() => undefined);
+      .catch(() => null)
+      .finally(() => {
+        ttsInFlightRef.current.delete(cacheKey);
+      });
+    ttsInFlightRef.current.set(cacheKey, promise);
+    return promise;
   }, [aiVoiceEnabled, effectiveAiVoice, effectiveLang]);
+
+  const prefetchTts = useCallback((rawText?: string, voiceOverride?: string) => {
+    if (!rawText?.trim()) return;
+    void resolveTtsAudioSrc(rawText, voiceOverride);
+  }, [resolveTtsAudioSrc]);
 
   const speakUtteranceWithWordTracking = useCallback((
     text: string,
@@ -785,23 +820,11 @@ export default function CourseReader() {
 
     if (aiVoiceEnabled && (typeof navigator === "undefined" || navigator.onLine !== false)) {
       const targetVoice = voiceOverride ?? effectiveAiVoice;
-      const normalizedKey = text.replace(/\s+/g, " ").trim().slice(0, 2500);
-      const cacheKey = `${effectiveLang}::${targetVoice || "auto"}::${normalizedKey}`;
       setTypedWordCount(Math.max(1, wordOffset + 1));
 
       (async () => {
         try {
-          let audioSrc = ttsUrlCacheRef.current.get(cacheKey);
-          if (!audioSrc) {
-            const res = await backendApi.media.synthesizeTts(normalizedKey, { lang: effectiveLang, voice: targetVoice });
-            if (readTokenRef.current !== token) return;
-            if (res.url) {
-              audioSrc = res.url;
-              ttsUrlCacheRef.current.set(cacheKey, audioSrc);
-            } else if (res.audioBase64) {
-              audioSrc = `data:${res.mimeType || "audio/mpeg"};base64,${res.audioBase64}`;
-            }
-          }
+          const audioSrc = await resolveTtsAudioSrc(text, targetVoice);
           if (readTokenRef.current !== token) return;
           if (!audioSrc) {
             runBrowserSpeech();
@@ -944,8 +967,10 @@ export default function CourseReader() {
         const clampedStart = Math.max(0, Math.min(words.length - 1, startWordIdx));
         const textToSpeak = clampedStart > 0 ? words.slice(clampedStart).join(" ") : item.text;
         const lineVoice = pickProVoice(idx);
-        const nextVoice = slideLines[idx + 1] ? pickProVoice(idx + 1) : undefined;
-        if (slideLines[idx + 1]?.text) prefetchTts(slideLines[idx + 1].text, nextVoice);
+        const nextVoice1 = slideLines[idx + 1] ? pickProVoice(idx + 1) : undefined;
+        const nextVoice2 = slideLines[idx + 2] ? pickProVoice(idx + 2) : undefined;
+        if (slideLines[idx + 1]?.text) prefetchTts(slideLines[idx + 1].text, nextVoice1);
+        if (slideLines[idx + 2]?.text) prefetchTts(slideLines[idx + 2].text, nextVoice2);
         stepTimerRef.current = window.setTimeout(() => {
           if (readTokenRef.current !== token) return;
           speakUtteranceWithWordTracking(
@@ -1263,9 +1288,20 @@ export default function CourseReader() {
           showChrome ? "translate-y-0 opacity-100" : "pointer-events-none -translate-y-4 opacity-0"
         }`}
       >
-        <div className="flex min-w-0 items-center gap-3">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
           <Button asChild variant="ghost" size="icon" className="text-white/75 hover:bg-white/10 hover:text-white" title="Back to course" aria-label="Back to course">
             <Link to={`/course/${course.slug}`}><ArrowLeft className="h-5 w-5" /></Link>
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 shrink-0 gap-1.5 rounded-full border border-white/15 bg-white/5 px-2.5 text-xs text-white/85 hover:bg-white/15 hover:text-white"
+            onClick={() => setSlidesOpen(true)}
+            title="Content"
+            aria-label="Content"
+          >
+            <ListTree className="h-3.5 w-3.5" />
+            <span>Content</span>
           </Button>
           <div className="min-w-0">
             <div className="truncate text-sm font-semibold text-white sm:text-base">{course.title}</div>
@@ -1292,11 +1328,10 @@ export default function CourseReader() {
                 ? "border-cyan-300/60 bg-cyan-300/20 text-cyan-200 shadow-[0_0_20px_rgba(34,211,238,0.28)]"
                 : "border-white/15 bg-white/5 text-white/75 hover:bg-white/10 hover:text-white"
             }`}
-            title="Toggle Read Like a Pro (read everything)"
+            title="Toggle Pro Mode (read everything)"
           >
             <Sparkles className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Read Like a Pro</span>
-            <span className="sm:hidden">Pro</span>
+            <span>Pro Mode</span>
           </Button>
           <div className="hidden rounded-md border border-white/10 bg-white/5 px-2.5 py-1 font-mono text-xs text-white/70 sm:block">
             {slides.length ? `${String(slideIndex + 1).padStart(2, "0")} / ${String(slides.length).padStart(2, "0")}` : "00 / 00"}
@@ -1319,6 +1354,15 @@ export default function CourseReader() {
               </Button>
             </PopoverTrigger>
             <PopoverContent className="z-[130] max-h-[82vh] w-80 overflow-y-auto space-y-4 p-4" align="end">
+              <div className="flex items-center justify-between border-b border-border/50 pb-2">
+                <span className="text-xs font-semibold text-foreground">
+                  {proMode ? "Pro Mode Settings" : highlightsMode ? "Highlights Settings" : "Normal Mode Settings"}
+                </span>
+                <span className="rounded-full bg-primary/15 px-2 py-0.5 font-mono text-[10px] text-primary">
+                  {proMode ? "Pro Mode" : highlightsMode ? "Highlights" : "Normal"}
+                </span>
+              </div>
+
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <Label className="text-xs font-semibold">3D Video Background</Label>
@@ -1367,87 +1411,91 @@ export default function CourseReader() {
                 </div>
               </div>
 
-              <div className="space-y-2 border-t border-border/50 pt-3">
-                <Label className="text-xs font-semibold">Pro Letter Transitions</Label>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {([
-                    { id: "auto", label: "Auto Cycle" },
-                    { id: "jumble", label: "Jumble" },
-                    { id: "single", label: "Single" },
-                  ] as const).map((m) => (
-                    <Button
-                      key={m.id}
-                      type="button"
-                      size="sm"
-                      variant={proTransitionMode === m.id ? "hero" : "outline"}
-                      className="h-7 px-2 text-[11px]"
-                      onClick={() => setCourseSettingsValue({ ...courseSettings, proTransitionMode: m.id })}
-                    >
-                      {m.label}
-                    </Button>
-                  ))}
-                </div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {ALL_PRO_TRANSITIONS.map((item) => {
-                    const isPicked = selectedProTransitions.includes(item.id);
-                    return (
-                      <Button
-                        key={item.id}
-                        type="button"
-                        size="sm"
-                        variant={isPicked ? "neon" : "outline"}
-                        className="h-7 justify-start px-2 text-[11px]"
-                        onClick={() => {
-                          if (proTransitionMode === "single") {
-                            setCourseSettingsValue({ ...courseSettings, proTransitions: [item.id] });
-                          } else {
-                            toggleProTransition(item.id);
-                          }
-                        }}
-                      >
-                        {item.label}
-                      </Button>
-                    );
-                  })}
-                </div>
-              </div>
+              {proMode && (
+                <>
+                  <div className="space-y-2 border-t border-border/50 pt-3">
+                    <Label className="text-xs font-semibold">Pro Letter Transitions</Label>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {([
+                        { id: "auto", label: "Auto Cycle" },
+                        { id: "jumble", label: "Jumble" },
+                        { id: "single", label: "Single" },
+                      ] as const).map((m) => (
+                        <Button
+                          key={m.id}
+                          type="button"
+                          size="sm"
+                          variant={proTransitionMode === m.id ? "hero" : "outline"}
+                          className="h-7 px-2 text-[11px]"
+                          onClick={() => setCourseSettingsValue({ ...courseSettings, proTransitionMode: m.id })}
+                        >
+                          {m.label}
+                        </Button>
+                      ))}
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {ALL_PRO_TRANSITIONS.map((item) => {
+                        const isPicked = selectedProTransitions.includes(item.id);
+                        return (
+                          <Button
+                            key={item.id}
+                            type="button"
+                            size="sm"
+                            variant={isPicked ? "neon" : "outline"}
+                            className="h-7 justify-start px-2 text-[11px]"
+                            onClick={() => {
+                              if (proTransitionMode === "single") {
+                                setCourseSettingsValue({ ...courseSettings, proTransitions: [item.id] });
+                              } else {
+                                toggleProTransition(item.id);
+                              }
+                            }}
+                          >
+                            {item.label}
+                          </Button>
+                        );
+                      })}
+                    </div>
+                  </div>
 
-              <div className="space-y-2 border-t border-border/50 pt-3">
-                <div className="flex items-center justify-between gap-2">
-                  <Label className="text-xs font-semibold">Pro AI Voice Jumble</Label>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={proVoiceJumbleEnabled ? "neon" : "outline"}
-                    className="h-7 px-2.5 text-xs"
-                    disabled={!aiVoiceEnabled}
-                    onClick={() => setCourseSettingsValue({ ...courseSettings, proVoiceJumbleEnabled: !proVoiceJumbleEnabled })}
-                  >
-                    <Shuffle className="mr-1 h-3 w-3" />
-                    {proVoiceJumbleEnabled ? "On" : "Off"}
-                  </Button>
-                </div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {AI_NEURAL_VOICES.map((v) => {
-                    const picked = selectedProVoices.includes(v.id);
-                    const shortLabel = v.label.replace(" — ", " · ").replace("English ", "");
-                    return (
+                  <div className="space-y-2 border-t border-border/50 pt-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <Label className="text-xs font-semibold">Pro AI Voice Jumble</Label>
                       <Button
-                        key={v.id}
                         type="button"
                         size="sm"
-                        variant={picked ? "neon" : "outline"}
+                        variant={proVoiceJumbleEnabled ? "neon" : "outline"}
+                        className="h-7 px-2.5 text-xs"
                         disabled={!aiVoiceEnabled}
-                        className="h-7 justify-start truncate px-2 text-[10px]"
-                        onClick={() => toggleProVoice(v.id)}
-                        title={v.label}
+                        onClick={() => setCourseSettingsValue({ ...courseSettings, proVoiceJumbleEnabled: !proVoiceJumbleEnabled })}
                       >
-                        {shortLabel}
+                        <Shuffle className="mr-1 h-3 w-3" />
+                        {proVoiceJumbleEnabled ? "On" : "Off"}
                       </Button>
-                    );
-                  })}
-                </div>
-              </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {AI_NEURAL_VOICES.map((v) => {
+                        const picked = selectedProVoices.includes(v.id);
+                        const shortLabel = v.label.replace(" — ", " · ").replace("English ", "");
+                        return (
+                          <Button
+                            key={v.id}
+                            type="button"
+                            size="sm"
+                            variant={picked ? "neon" : "outline"}
+                            disabled={!aiVoiceEnabled}
+                            className="h-7 justify-start truncate px-2 text-[10px]"
+                            onClick={() => toggleProVoice(v.id)}
+                            title={v.label}
+                          >
+                            {shortLabel}
+                          </Button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </>
+              )}
 
               <div className="space-y-2 border-t border-border/50 pt-3">
                 <Label className="text-xs font-semibold">Audio & Language</Label>
@@ -1495,10 +1543,7 @@ export default function CourseReader() {
 
               <div className="space-y-2 border-t border-border/50 pt-3">
                 <Label className="text-xs font-semibold">Lesson Tools</Label>
-                <div className="grid grid-cols-4 gap-1.5">
-                  <Button type="button" variant="outline" size="sm" className="h-auto flex-col gap-1 py-2 text-[10px]" onClick={() => setSlidesOpen(true)}>
-                    <ListTree className="h-3.5 w-3.5" />Slides
-                  </Button>
+                <div className="grid grid-cols-3 gap-1.5">
                   <Button type="button" variant="outline" size="sm" className="h-auto flex-col gap-1 py-2 text-[10px]" onClick={() => setContentOpen(true)}>
                     <FileText className="h-3.5 w-3.5" />Notes
                   </Button>
@@ -1521,9 +1566,9 @@ export default function CourseReader() {
         </div>
       </header>
 
-      <main className="absolute inset-0 z-10 flex items-center justify-center overflow-hidden p-2 sm:p-4 lg:p-6">
+      <main className="absolute inset-0 z-10 flex items-center justify-center overflow-hidden px-1 py-2 sm:px-3 sm:py-4 lg:px-4">
         {current ? (
-          <div className="relative w-full max-w-[1440px]" style={{ maxWidth: "min(1440px, calc((100vh - 32px) * 1.7778))" }}>
+          <div className="relative w-full max-w-[1580px]" style={{ maxWidth: "min(1580px, calc((100vh - 24px) * 1.92))" }}>
             {proMode ? (
               activeProMindmap ? (
                 <>
@@ -1701,8 +1746,8 @@ export default function CourseReader() {
       <Sheet open={slidesOpen} onOpenChange={setSlidesOpen}>
         <SheetContent side="left" className="z-[120] w-[88vw] overflow-hidden p-0 sm:max-w-md">
           <SheetHeader className="border-b border-border/70 p-5">
-            <SheetTitle>Slides</SheetTitle>
-            <SheetDescription>{slides.length ? `${slideIndex + 1} of ${slides.length}` : "No slides available"}</SheetDescription>
+            <SheetTitle>Content</SheetTitle>
+            <SheetDescription>{slides.length ? `${slideIndex + 1} of ${slides.length}` : "No content available"}</SheetDescription>
           </SheetHeader>
           <div className="h-[calc(100vh-100px)] overflow-auto p-3">
             {slides.map((slide, index) => (

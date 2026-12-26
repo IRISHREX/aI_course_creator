@@ -464,7 +464,7 @@ export default function TopicPage() {
 
   return (
     <div
-      className="container relative max-w-5xl overflow-hidden px-3 py-6 sm:px-4 sm:py-10"
+      className="container relative max-w-6xl overflow-hidden px-2 py-6 sm:px-4 sm:py-10"
       onDoubleClick={handleReaderDoubleClick}
       onMouseDown={handleReaderMouseDown}
       onMouseMove={handleReaderMouseMove}
