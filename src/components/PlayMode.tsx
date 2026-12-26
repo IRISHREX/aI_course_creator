@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  Play, Pause, X, ChevronLeft, ChevronRight, Volume2, VolumeX, Repeat, Repeat1, Maximize2, Minimize2,
+  Play, Pause, Square, X, ChevronLeft, ChevronRight, Volume2, VolumeX, Repeat, Repeat1, Maximize2, Minimize2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { BlockRenderer, blockToText, countWords } from "@/components/BlockRenderer";
@@ -242,7 +242,7 @@ export function PlayMode({ open, onClose, title, subtitle, slides, lang = "en", 
       dir={dir}
     >
       {/* Ambient 3D background */}
-      <ThreePageBackground className="opacity-70" />
+      <ThreePageBackground paused={!playing} className="opacity-70" />
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_0%,rgba(0,0,0,0.55)_70%,rgba(0,0,0,0.85)_100%)]" />
 
       {/* Top floating bar + timing progress */}
@@ -257,7 +257,7 @@ export function PlayMode({ open, onClose, title, subtitle, slides, lang = "en", 
             {subtitle && <div className="truncate text-[11px] text-white/50">{subtitle}</div>}
           </div>
           <div className="flex items-center gap-1">
-            <BackgroundMusicControl active={open} />
+            <BackgroundMusicControl active={open && playing} />
             <SoundControl triggerClassName="h-8 w-8 text-white/70 hover:bg-white/10 hover:text-white" />
             <ThemeSwitcher triggerClassName="h-8 w-8 text-white/70 hover:bg-white/10 hover:text-white" />
             <Button variant="ghost" size="icon" className="h-9 w-9 text-white/70 hover:text-white" onClick={toggleFullscreen} aria-label="Toggle fullscreen">
@@ -341,6 +341,23 @@ export function PlayMode({ open, onClose, title, subtitle, slides, lang = "en", 
             aria-label={playing ? "Pause" : "Play"}
           >
             {playing ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5" />}
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-10 w-10 shrink-0 text-white/75 hover:bg-white/10 hover:text-white"
+            onClick={() => {
+              setPlaying(false);
+              if (typeof window !== "undefined" && "speechSynthesis" in window) {
+                window.speechSynthesis.cancel();
+              }
+              setActiveWord(null);
+              setIndex(0);
+            }}
+            title="Stop video"
+            aria-label="Stop video"
+          >
+            <Square className="h-4 w-4" />
           </Button>
 
           <Button variant="ghost" size="icon" className="h-10 w-10 shrink-0 text-white/80 hover:text-white sm:hidden" onClick={goNext} disabled={index >= total - 1} aria-label="Next">

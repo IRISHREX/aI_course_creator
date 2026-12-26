@@ -503,7 +503,7 @@ export default function TopicPage() {
       onMouseLeave={handleReaderMouseUp}
     >
       {lessonBackground}
-      <BackgroundMusicControl headless active={readState !== "paused"} />
+      <BackgroundMusicControl headless active={!playOpen && readState !== "paused"} />
       {/* Top distraction-free reading bar */}
       {user && accessStatus === "trial" && !isAdmin && (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/25 bg-primary/5 px-3 py-2 text-xs text-primary">

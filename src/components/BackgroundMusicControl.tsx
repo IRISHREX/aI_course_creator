@@ -13,6 +13,18 @@ type MusicTrack = { key: string; name: string; url: string; size: number };
 const MUSIC_PREF_KEY = "signal-play-bg-music";
 const MUSIC_EVENT = "signal:music-prefs";
 
+let sharedAudioEl: HTMLAudioElement | null = null;
+let activeAudioOwner: symbol | null = null;
+
+function getSharedAudio(): HTMLAudioElement | null {
+  if (typeof window === "undefined") return null;
+  if (!sharedAudioEl) {
+    sharedAudioEl = new Audio();
+    sharedAudioEl.preload = "none";
+  }
+  return sharedAudioEl;
+}
+
 type MusicPrefs = { enabled?: boolean; url?: string; volume?: number; shuffle?: boolean };
 
 function readMusicPrefs(): MusicPrefs {
@@ -34,6 +46,7 @@ export function BackgroundMusicControl({
   inline?: boolean;
   headless?: boolean;
 }) {
+  const ownerRef = useRef<symbol>(Symbol("music-control"));
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [tracks, setTracks] = useState<MusicTrack[]>([]);
   const [enabled, setEnabled] = useState<boolean>(() => readMusicPrefs().enabled === true);
@@ -84,21 +97,25 @@ export function BackgroundMusicControl({
 
   useEffect(() => {
     if (inline) return;
-    const el = audioRef.current;
+    const el = getSharedAudio();
     if (!el) return;
+    audioRef.current = el;
+    const owner = ownerRef.current;
+
     el.volume = Math.min(1, Math.max(0, volume * soundSettings.volume));
     if (active && enabled && soundSettings.enabled && selectedUrl) {
+      activeAudioOwner = owner;
       if (el.src !== selectedUrl) el.src = selectedUrl;
       el.loop = !shuffle || tracks.length <= 1;
       el.play().catch(() => undefined);
-    } else {
+    } else if (activeAudioOwner === owner) {
       el.pause();
     }
   }, [active, enabled, inline, selectedUrl, shuffle, soundSettings.enabled, soundSettings.volume, tracks.length, volume]);
 
   const handleTrackEnded = useCallback(() => {
-    const el = audioRef.current;
-    if (!el || !active || !enabled || !soundSettings.enabled) return;
+    const el = getSharedAudio();
+    if (!el || activeAudioOwner !== ownerRef.current || !active || !enabled || !soundSettings.enabled) return;
     if (shuffle && tracks.length > 1) {
       const others = tracks.filter((t) => t.url !== selectedUrl);
       const next = others[Math.floor(Math.random() * others.length)] || tracks[0];
@@ -111,9 +128,22 @@ export function BackgroundMusicControl({
     el.play().catch(() => undefined);
   }, [active, enabled, selectedUrl, shuffle, soundSettings.enabled, tracks, updateMusicPrefs]);
 
+  useEffect(() => {
+    if (inline) return;
+    const el = getSharedAudio();
+    if (!el) return;
+    el.addEventListener("ended", handleTrackEnded);
+    return () => {
+      el.removeEventListener("ended", handleTrackEnded);
+    };
+  }, [handleTrackEnded, inline]);
+
   useEffect(() => () => {
-    audioRef.current?.pause();
-  }, []);
+    if (!inline && activeAudioOwner === ownerRef.current) {
+      sharedAudioEl?.pause();
+      activeAudioOwner = null;
+    }
+  }, [inline]);
 
   const panelBody = (
     <div className="space-y-3">
@@ -234,33 +264,26 @@ export function BackgroundMusicControl({
     </div>
   );
 
-  if (headless) {
-    return <audio ref={audioRef} preload="none" onEnded={handleTrackEnded} />;
-  }
-
-  if (inline) {
-    return panelBody;
+  if (headless || inline) {
+    return inline ? panelBody : null;
   }
 
   return (
-    <>
-      <audio ref={audioRef} preload="none" onEnded={handleTrackEnded} />
-      <Popover>
-        <PopoverTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon"
-            className={enabled && selectedUrl ? "h-8 w-8 text-cyan-300 hover:bg-white/10" : `h-8 w-8 ${triggerClassName}`}
-            title="Background music setup"
-            aria-label="Background music setup"
-          >
-            <Music className="h-4 w-4" />
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent className="z-[130] w-72" align="end">
-          {panelBody}
-        </PopoverContent>
-      </Popover>
-    </>
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          className={enabled && selectedUrl ? "h-8 w-8 text-cyan-300 hover:bg-white/10" : `h-8 w-8 ${triggerClassName}`}
+          title="Background music setup"
+          aria-label="Background music setup"
+        >
+          <Music className="h-4 w-4" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="z-[130] w-72" align="end">
+        {panelBody}
+      </PopoverContent>
+    </Popover>
   );
 }
