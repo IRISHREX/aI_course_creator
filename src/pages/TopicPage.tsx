@@ -238,6 +238,18 @@ export default function TopicPage() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [goNextPage, goPreviousPage]);
 
+  const lessonGraphicsOn = courseSettings.threeDEnabled && courseSettings.lessonGraphicsEnabled;
+  const TOPIC_RANDOM_PRESETS: Array<Exclude<LessonVisualStyle, "random">> = [
+    "ocean", "birds", "aeroplane", "butterfly", "molecules", "explosion", "dna", "shapeshift", "orbit", "particles", "terrain",
+  ];
+  useEffect(() => {
+    if (!lessonGraphicsOn || courseSettings.lessonVisualStyle !== "random") return;
+    const id = window.setInterval(() => {
+      setRandomBgIdx((prev) => (prev + 1) % TOPIC_RANDOM_PRESETS.length);
+    }, 20000);
+    return () => window.clearInterval(id);
+  }, [lessonGraphicsOn, courseSettings.lessonVisualStyle]);
+
   if (!topic) return <SphericalLoader className="container py-20" label="Loading lesson" />;
 
   if (user && !hasAccess) {
@@ -460,18 +472,6 @@ export default function TopicPage() {
     setCourseSettingsValue(next);
     playLessonSound("tap", next.lessonSoundsEnabled);
   };
-
-  const lessonGraphicsOn = courseSettings.threeDEnabled && courseSettings.lessonGraphicsEnabled;
-  const TOPIC_RANDOM_PRESETS: Array<Exclude<LessonVisualStyle, "random">> = [
-    "ocean", "birds", "aeroplane", "butterfly", "molecules", "explosion", "dna", "shapeshift", "orbit", "particles", "terrain",
-  ];
-  useEffect(() => {
-    if (!lessonGraphicsOn || courseSettings.lessonVisualStyle !== "random") return;
-    const id = window.setInterval(() => {
-      setRandomBgIdx((prev) => (prev + 1) % TOPIC_RANDOM_PRESETS.length);
-    }, 20000);
-    return () => window.clearInterval(id);
-  }, [lessonGraphicsOn, courseSettings.lessonVisualStyle]);
 
   const effectiveVisualStyle: Exclude<LessonVisualStyle, "random"> =
     courseSettings.lessonVisualStyle === "random"
