@@ -13,6 +13,7 @@ interface Props {
   onWordIndex?: (index: number | null) => void;
   autoScroll?: boolean;
   onDone?: () => void;
+  onStateChange?: (state: "idle" | "playing" | "paused") => void;
 }
 
 export interface KaraokeReadModeHandle {
@@ -31,7 +32,7 @@ export function tokenizeWords(text: string): { word: string; start: number; end:
   return out;
 }
 
-export const KaraokeReadMode = forwardRef<KaraokeReadModeHandle, Props>(function KaraokeReadMode({ text, lang = "en", onWordIndex, autoScroll = true, onDone }, ref) {
+export const KaraokeReadMode = forwardRef<KaraokeReadModeHandle, Props>(function KaraokeReadMode({ text, lang = "en", onWordIndex, autoScroll = true, onDone, onStateChange }, ref) {
   const voices = useSpeechVoices();
   const [prefs] = useVoicePrefs();
   const [state, setState] = useState<"idle" | "playing" | "paused">("idle");
@@ -41,7 +42,14 @@ export const KaraokeReadMode = forwardRef<KaraokeReadModeHandle, Props>(function
   const stopRequestedRef = useRef(false);
   const aiAudioRef = useRef<HTMLAudioElement | null>(null);
   const ttsUrlCacheRef = useRef<Map<string, string>>(new Map());
+  const ttsInFlightRef = useRef<Map<string, Promise<string>>>(new Map());
   const activeEngineRef = useRef<"ai" | "browser">("browser");
+  const prefsRef = useRef(prefs);
+  prefsRef.current = prefs;
+
+  useEffect(() => {
+    onStateChange?.(state);
+  }, [onStateChange, state]);
 
   const stopAiAudio = useCallback(() => {
     if (aiAudioRef.current) {
@@ -109,7 +117,9 @@ export const KaraokeReadMode = forwardRef<KaraokeReadModeHandle, Props>(function
         if (found === -1) {
           for (let i = 0; i < tokens.length; i++) if (tokens[i].start >= absChar) { found = i; break; }
         }
-        const wordIndex = found >= 0 ? found : null;
+        const rawWordIndex = found >= 0 ? found : null;
+        const offset = prefsRef.current.wordSyncOffset ?? 0;
+        const wordIndex = rawWordIndex !== null ? Math.max(0, Math.min(tokens.length - 1, rawWordIndex + offset)) : null;
         onWordIndex?.(wordIndex);
         if (autoScroll && wordIndex !== null) {
           window.requestAnimationFrame(() => {
@@ -167,20 +177,30 @@ export const KaraokeReadMode = forwardRef<KaraokeReadModeHandle, Props>(function
         cursor = end;
       }
 
-      const fetchChunkUrl = async (chunkText: string) => {
+      const fetchChunkUrl = (chunkText: string): Promise<string> => {
         const norm = chunkText.replace(/\s+/g, " ").trim();
         const cacheKey = `${lang}::${preferredVoice || "auto"}::${norm}`;
         const cached = ttsUrlCacheRef.current.get(cacheKey);
-        if (cached) return cached;
-        const res = await backendApi.media.synthesizeTts(norm, { lang, voice: preferredVoice });
-        if (res.url) {
-          ttsUrlCacheRef.current.set(cacheKey, res.url);
-          return res.url;
-        }
-        if (res.audioBase64) {
-          return `data:${res.mimeType || "audio/mpeg"};base64,${res.audioBase64}`;
-        }
-        return "";
+        if (cached) return Promise.resolve(cached);
+        const existing = ttsInFlightRef.current.get(cacheKey);
+        if (existing) return existing;
+
+        const p = backendApi.media
+          .synthesizeTts(norm, { lang, voice: preferredVoice })
+          .then((res) => {
+            const src = res.url
+              ? res.url
+              : res.audioBase64
+                ? `data:${res.mimeType || "audio/mpeg"};base64,${res.audioBase64}`
+                : "";
+            if (src) ttsUrlCacheRef.current.set(cacheKey, src);
+            return src;
+          })
+          .finally(() => {
+            ttsInFlightRef.current.delete(cacheKey);
+          });
+        ttsInFlightRef.current.set(cacheKey, p);
+        return p;
       };
 
       let lastWordIdx: number | null = null;
@@ -206,9 +226,19 @@ export const KaraokeReadMode = forwardRef<KaraokeReadModeHandle, Props>(function
             fetchChunkUrl(chunks[cIdx + 1].text).catch(() => undefined);
           }
 
-          const startTokIdx = tokens.findIndex((t) => t.end > chunk.startChar);
-          const endTokIdx = tokens.reduce((acc, t, idx) => (t.start < chunk.endChar ? idx : acc), Math.max(0, startTokIdx));
-          const span = Math.max(1, endTokIdx - Math.max(0, startTokIdx) + 1);
+          const startTokIdx = Math.max(0, tokens.findIndex((t) => t.end > chunk.startChar));
+          const endTokIdx = tokens.reduce((acc, t, idx) => (t.start < chunk.endChar ? idx : acc), startTokIdx);
+          const span = Math.max(1, endTokIdx - startTokIdx + 1);
+
+          // Precompute cumulative character + punctuation weights for accurate auto-sync.
+          const cumWeights = new Float64Array(span);
+          let totalWeight = 0;
+          for (let k = 0; k < span; k += 1) {
+            const w = tokens[startTokIdx + k]?.word || "";
+            const punctBonus = /[.!?।]$/.test(w) ? 4.5 : /[,;:]$/.test(w) ? 2.2 : 0;
+            totalWeight += Math.max(1.5, w.length * 0.85 + 1.2 + punctBonus);
+            cumWeights[k] = totalWeight;
+          }
 
           const audio = aiAudioRef.current || new Audio();
           aiAudioRef.current = audio;
@@ -217,8 +247,31 @@ export const KaraokeReadMode = forwardRef<KaraokeReadModeHandle, Props>(function
 
           audio.ontimeupdate = () => {
             if (utterIdRef.current !== utterId || !audio.duration || !Number.isFinite(audio.duration)) return;
-            const ratio = Math.min(1, Math.max(0, audio.currentTime / audio.duration));
-            const wordIndex = Math.max(0, startTokIdx) + Math.min(span - 1, Math.floor(ratio * span));
+            const autoSync = prefsRef.current.autoWordSync !== false;
+            const offset = prefsRef.current.wordSyncOffset ?? 0;
+            // Account for slight leading/trailing Edge TTS silence (~0.14s start, ~0.22s end) in auto-sync.
+            const effectiveDur = Math.max(0.25, audio.duration - 0.28);
+            const rawElapsed = Math.max(0, audio.currentTime - 0.12);
+            const ratio = autoSync
+              ? Math.min(1, rawElapsed / effectiveDur)
+              : Math.min(1, Math.max(0, audio.currentTime / audio.duration));
+
+            let localIdx = 0;
+            if (autoSync) {
+              const targetW = ratio * totalWeight;
+              let lo = 0;
+              let hi = span - 1;
+              while (lo < hi) {
+                const mid = (lo + hi) >> 1;
+                if (cumWeights[mid] < targetW) lo = mid + 1;
+                else hi = mid;
+              }
+              localIdx = lo;
+            } else {
+              localIdx = Math.min(span - 1, Math.floor(ratio * span));
+            }
+
+            const wordIndex = Math.max(0, Math.min(tokens.length - 1, startTokIdx + localIdx + offset));
             if (wordIndex !== lastWordIdx) {
               lastWordIdx = wordIndex;
               onWordIndex?.(wordIndex);

@@ -20,14 +20,17 @@ import { Mindmap } from "@/components/Mindmap";
 import { LessonTerrainBackground } from "@/components/LessonTerrainBackground";
 import { ThreeParticleBackground } from "@/components/ThreeParticleBackground";
 import ThreePageBackground from "@/components/ThreePageBackground";
+import { PlayModeThreeBackground } from "@/components/PlayModeThreeBackground";
+import { BackgroundMusicControl } from "@/components/BackgroundMusicControl";
 import { SphericalLoader } from "@/components/SphericalLoader";
-import { ArrowLeft, ArrowRight, Edit3, Sparkles, Brain, Loader2, Bookmark, Search, Minus, Plus, ChevronsRight, SearchCheck, Volume2, VolumeX, MonitorPlay, MonitorOff, Settings, Languages, MousePointer2, Info, Play, Clock, Lock } from "lucide-react";
+import { ArrowLeft, ArrowRight, Atom, Bird, Bookmark, Brain, ChevronsRight, Clock, Dna, Edit3, Feather, Flame, Info, Languages, Loader2, Lock, Minus, MonitorOff, MonitorPlay, MousePointer2, Orbit, Plane, Play, Plus, RotateCcw, Search, SearchCheck, Settings, Settings2, Shapes, Shuffle, Sparkles, Volume2, VolumeX, Waves } from "lucide-react";
 import { AuthGateModal } from "@/components/AuthGateModal";
 import { PlayMode } from "@/components/PlayMode";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
 import { LESSON_LANGUAGES, languageByCode, normalizeTranslations } from "@/lib/lessonLanguages";
-import { useCourseSettings } from "@/lib/appSettings";
+import { useCourseSettings, type LessonVisualStyle } from "@/lib/appSettings";
+import { useVoicePrefs } from "@/lib/voicePrefs";
 import { playLessonSound } from "@/lib/lessonExperience";
 import { saveLessonReadingProgress } from "@/lib/readingProgress";
 
@@ -82,6 +85,9 @@ export default function TopicPage() {
   });
   const [guestLocked, setGuestLocked] = useState(false);
   const [playOpen, setPlayOpen] = useState(false);
+  const [readState, setReadState] = useState<"idle" | "playing" | "paused">("idle");
+  const [voicePrefs, setVoicePrefs] = useVoicePrefs();
+  const [randomBgIdx, setRandomBgIdx] = useState(0);
   const readerRef = useRef<KaraokeReadModeHandle | null>(null);
   const mouseStrokeRef = useRef({ x: 0, y: 0, count: 0, lastAt: 0, dragging: false });
 
@@ -456,11 +462,36 @@ export default function TopicPage() {
   };
 
   const lessonGraphicsOn = courseSettings.threeDEnabled && courseSettings.lessonGraphicsEnabled;
-  const lessonBackground =
-    !lessonGraphicsOn ? null :
-    courseSettings.lessonVisualStyle === "particles" ? <ThreeParticleBackground className="fixed opacity-45" /> :
-    courseSettings.lessonVisualStyle === "orbit" ? <ThreePageBackground className="fixed opacity-60" /> :
-    <LessonTerrainBackground className="opacity-35" />;
+  const TOPIC_RANDOM_PRESETS: Array<Exclude<LessonVisualStyle, "random">> = [
+    "ocean", "birds", "aeroplane", "butterfly", "molecules", "explosion", "dna", "shapeshift", "orbit", "particles", "terrain",
+  ];
+  useEffect(() => {
+    if (!lessonGraphicsOn || courseSettings.lessonVisualStyle !== "random") return;
+    const id = window.setInterval(() => {
+      setRandomBgIdx((prev) => (prev + 1) % TOPIC_RANDOM_PRESETS.length);
+    }, 20000);
+    return () => window.clearInterval(id);
+  }, [lessonGraphicsOn, courseSettings.lessonVisualStyle]);
+
+  const effectiveVisualStyle: Exclude<LessonVisualStyle, "random"> =
+    courseSettings.lessonVisualStyle === "random"
+      ? TOPIC_RANDOM_PRESETS[randomBgIdx % TOPIC_RANDOM_PRESETS.length]
+      : courseSettings.lessonVisualStyle;
+  const bgPaused = readState === "paused";
+
+  const lessonBackground = !lessonGraphicsOn ? null : (
+    effectiveVisualStyle === "ocean" ||
+    effectiveVisualStyle === "birds" ||
+    effectiveVisualStyle === "aeroplane" ||
+    effectiveVisualStyle === "butterfly" ||
+    effectiveVisualStyle === "molecules" ||
+    effectiveVisualStyle === "explosion" ||
+    effectiveVisualStyle === "dna" ||
+    effectiveVisualStyle === "shapeshift" ? <PlayModeThreeBackground preset={effectiveVisualStyle} paused={bgPaused} className="fixed opacity-55" /> :
+    effectiveVisualStyle === "particles" ? <ThreeParticleBackground paused={bgPaused} className="fixed opacity-45" /> :
+    effectiveVisualStyle === "orbit" ? <ThreePageBackground paused={bgPaused} className="fixed opacity-60" /> :
+    <LessonTerrainBackground paused={bgPaused} className="opacity-35" />
+  );
 
   return (
     <div
@@ -472,6 +503,7 @@ export default function TopicPage() {
       onMouseLeave={handleReaderMouseUp}
     >
       {lessonBackground}
+      <BackgroundMusicControl headless active={readState !== "paused"} />
       {/* Top distraction-free reading bar */}
       {user && accessStatus === "trial" && !isAdmin && (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/25 bg-primary/5 px-3 py-2 text-xs text-primary">
@@ -509,7 +541,7 @@ export default function TopicPage() {
 
         {/* Outside primary reading controls */}
         <div className="flex flex-wrap items-center gap-1.5">
-          <KaraokeReadMode ref={readerRef} text={pageText} lang={selectedLanguage} onWordIndex={setActiveWord} autoScroll={autoScrollRead} onDone={autoAdvanceRead ? goNextPage : undefined} />
+          <KaraokeReadMode ref={readerRef} text={pageText} lang={selectedLanguage} onWordIndex={setActiveWord} autoScroll={autoScrollRead} onDone={autoAdvanceRead ? goNextPage : undefined} onStateChange={setReadState} />
 
           <ToolButton
             label={lessonGraphicsOn ? "Lesson graphics: On" : "Lesson graphics: Off"}
@@ -671,6 +703,110 @@ export default function TopicPage() {
                 checked={courseSettings.lessonSoundsEnabled}
                 onCheckedChange={(checked) => updateCourseExperience({ lessonSoundsEnabled: checked })}
               />
+            </div>
+
+            <div className="rounded-xl border border-border/70 p-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-sm font-medium flex items-center gap-2">
+                    <Sparkles className="h-4 w-4 text-primary" /> Word Tracker Sync
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Auto-weights word timing, or shift the highlight backward/forward if it drifts.
+                  </p>
+                </div>
+                <Switch
+                  checked={voicePrefs.autoWordSync !== false}
+                  onCheckedChange={(checked) => setVoicePrefs({ ...voicePrefs, autoWordSync: checked })}
+                />
+              </div>
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <span className="text-xs text-muted-foreground">Manual word offset</span>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 px-2 text-xs"
+                    onClick={() => setVoicePrefs({ ...voicePrefs, wordSyncOffset: Math.max(-10, (voicePrefs.wordSyncOffset ?? 0) - 1) })}
+                  >
+                    <Minus className="h-3 w-3 mr-0.5" /> 1
+                  </Button>
+                  <span className="min-w-12 text-center font-mono text-xs">
+                    {(voicePrefs.wordSyncOffset ?? 0) > 0 ? `+${voicePrefs.wordSyncOffset}` : voicePrefs.wordSyncOffset ?? 0}w
+                  </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 px-2 text-xs"
+                    onClick={() => setVoicePrefs({ ...voicePrefs, wordSyncOffset: Math.min(10, (voicePrefs.wordSyncOffset ?? 0) + 1) })}
+                  >
+                    <Plus className="h-3 w-3 mr-0.5" /> 1
+                  </Button>
+                  {(voicePrefs.wordSyncOffset ?? 0) !== 0 && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7"
+                      title="Reset word offset"
+                      onClick={() => setVoicePrefs({ ...voicePrefs, wordSyncOffset: 0 })}
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                    </Button>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-border/70 p-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-sm font-medium flex items-center gap-2">
+                  {lessonGraphicsOn ? <MonitorPlay className="h-4 w-4 text-primary" /> : <MonitorOff className="h-4 w-4 text-muted-foreground" />}
+                  Background Graphic
+                </div>
+                <Switch
+                  checked={courseSettings.lessonGraphicsEnabled}
+                  onCheckedChange={(checked) => updateCourseExperience({ lessonGraphicsEnabled: checked })}
+                />
+              </div>
+              <div className="grid grid-cols-4 gap-1.5">
+                {[
+                  { value: "ocean" as const, label: "Ocean", icon: Waves },
+                  { value: "birds" as const, label: "Birds", icon: Bird },
+                  { value: "aeroplane" as const, label: "Plane", icon: Plane },
+                  { value: "butterfly" as const, label: "Butterfly", icon: Feather },
+                  { value: "molecules" as const, label: "Molecules", icon: Atom },
+                  { value: "explosion" as const, label: "Explosion", icon: Flame },
+                  { value: "dna" as const, label: "DNA", icon: Dna },
+                  { value: "shapeshift" as const, label: "Morph", icon: Shapes },
+                  { value: "terrain" as const, label: "Terrain", icon: Sparkles },
+                  { value: "particles" as const, label: "Particles", icon: Settings2 },
+                  { value: "orbit" as const, label: "Orbit", icon: Orbit },
+                  { value: "random" as const, label: "Random", icon: Shuffle },
+                ].map((option) => {
+                  const Icon = option.icon;
+                  const active = courseSettings.lessonVisualStyle === option.value && lessonGraphicsOn;
+                  return (
+                    <Button
+                      key={option.value}
+                      type="button"
+                      size="sm"
+                      variant={active ? "hero" : "outline"}
+                      className="h-auto flex-col gap-1 px-1 py-1.5 text-[10px]"
+                      onClick={() => updateCourseExperience({ threeDEnabled: true, lessonGraphicsEnabled: true, lessonVisualStyle: option.value })}
+                    >
+                      <Icon className="h-3.5 w-3.5" />
+                      {option.label}
+                    </Button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-border/70 p-3">
+              <BackgroundMusicControl inline />
             </div>
 
             <div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 p-3">

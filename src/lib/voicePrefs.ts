@@ -8,6 +8,8 @@ export interface VoicePrefs {
   pitch: number;
   aiVoiceEnabled?: boolean;
   aiVoiceName?: string;
+  autoWordSync?: boolean;
+  wordSyncOffset?: number;
 }
 
 export const AI_NEURAL_VOICES = [
@@ -26,6 +28,8 @@ export const DEFAULT_VOICE_PREFS: VoicePrefs = {
   pitch: 1,
   aiVoiceEnabled: true,
   aiVoiceName: "en-US-AriaNeural",
+  autoWordSync: true,
+  wordSyncOffset: 0,
 };
 
 export const speechLangMap: Record<string, string> = {

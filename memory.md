@@ -202,3 +202,11 @@
   2. Split Settings popover into **Pro Mode Settings** vs **Normal / Highlights Settings** so Pro transitions and AI Voice Jumble only appear in Pro Mode.
   3. Fixed `slides` in `CourseReader.tsx` and `playReady` in `CourseDetail.tsx` so lessons without mindmaps/presentations still work in Pro Mode using `lessonText(topic)`.
   4. Added `ttsInFlightRef` promise deduplication and 2-line lookahead prefetch in `CourseReader.tsx` to eliminate AI Voice synthesis pauses/lag between lines.
+
+## Memory Entry — TopicPage Music Mode, Background Graphic Picker & Word Tracker Sync
+- **Requester**: sohel
+- **State**: completed
+- **Steps**:
+  1. Extended `BackgroundMusicControl.tsx` with `inline` and `headless` modes synced via `signal:music-prefs` so music stays mounted on `TopicPage.tsx` and is configurable inside Reading Settings.
+  2. Added **Background Graphic** (12 presets + Random + On/Off) and **Word Tracker Sync** (`autoWordSync` + `-1/+1` `wordSyncOffset`) to `TopicPage.tsx` Reading Settings.
+  3. Updated `KaraokeReadMode.tsx` with character+punctuation-weighted auto-sync, silence compensation, `ttsInFlightRef` deduplication, and `wordSyncOffset` support in both AI Voice and Browser Voice.
