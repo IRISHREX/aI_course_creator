@@ -389,8 +389,28 @@ export default function AdminConnector() {
                     variant="outline"
                     onClick={() =>
                       copyText(
-                        `Fetch JSON from this protected course connector link (GET ${generatedUrl}), inspect/modify the courses or topics JSON as requested, and push the updated JSON back via POST/PUT/PATCH to ${generatedUrl}.`,
-                        "AI prompt + link",
+                        [
+                          `Fetch JSON from this protected course connector link (GET ${generatedUrl}), inspect/modify the courses or topics JSON as requested, and push the updated JSON back via POST/PUT/PATCH to ${generatedUrl}.`,
+                          "",
+                          "STRICT COURSE & LESSON JSON STRUCTURE RULES:",
+                          "- Push payload: { course?: {...}, courses?: [...], topics?: [{ id?, courseId?, unit, orderIndex, title, summary, content, translations, quiz, mindmap, generationStatus, action?: 'upsert'|'update'|'create'|'delete' }] }",
+                          "- Course fields: { id, slug, title, description, coverEmoji, orderIndex, generationStatus, tags: string[], mindmap?, toc? }",
+                          "- Topic fields: { id, courseId, slug, unit (number>=1), orderIndex (number>=0), title, summary, generationStatus ('ready'|'pending'|'failed'), content: Block[], quiz: QuizItem[], translations: Translation[], mindmap? }",
+                          "- Allowed Block types in content[]:",
+                          "  * text: { type: 'text', value: string }",
+                          "  * highlight: { type: 'highlight', value: string }",
+                          "  * list: { type: 'list', title?: string, items: string[] }",
+                          "  * timeline: { type: 'timeline', items: [{ label: string, desc: string }] }",
+                          "  * table: { type: 'table', title?: string, headers: string[], rows: string[][] } (rows MUST be string[][], never objects)",
+                          "  * flowchart: { type: 'flowchart', title?: string, code: string } (valid Mermaid)",
+                          "  * chart: { type: 'chart', title?: string, variant?: 'bar'|'line'|'pie', data: [{ name: string, value: number }] }",
+                          "  * math: { type: 'math', value: string, caption?: string, display?: boolean }",
+                          "  * code: { type: 'code', language?: string, value: string, caption?: string }",
+                          "  * image: { type: 'image', url: string, caption?: string }",
+                          "- Quiz (max 10): [{ q: string, options: [string, string, string, string], answer: 0|1|2|3 }]",
+                          "- Translations: [{ languageCode: string, languageLabel?: string, dir?: 'ltr'|'rtl', title: string, summary: string, content: Block[], quiz?: QuizItem[] }]",
+                        ].join("\n"),
+                        "AI prompt + schema rules",
                       )
                     }
                   >
