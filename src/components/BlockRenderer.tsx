@@ -197,21 +197,32 @@ function pickHighlightTheme(text: string, offset: number) {
   return HIGHLIGHT_THEMES[Math.abs(hash) % HIGHLIGHT_THEMES.length];
 }
 
+function toRowCells(r: unknown): string[] {
+  if (Array.isArray(r)) return r.map((c) => (c == null ? "" : String(c)));
+  if (r && typeof r === "object") return Object.values(r as Record<string, unknown>).map((c) => (c == null ? "" : String(c)));
+  if (typeof r === "string") return [r];
+  return [];
+}
+
 export function blockToText(b: any): string {
-  if (!b) return "";
-  if (b.type === "text") return stripMarkup(b.value || "");
-  if (b.type === "highlight") return stripMarkup(b.value || "");
+  if (!b || typeof b !== "object") return "";
+  if (b.type === "text") return stripMarkup(String(b.value || ""));
+  if (b.type === "highlight") return stripMarkup(String(b.value || ""));
   if (b.type === "list") {
-    const head = b.title ? stripMarkup(b.title) + "." : "";
-    const items = (b.items || []).map((it: string, i: number) => `${i + 1}. ${stripMarkup(it)}`).join(". ");
+    const head = b.title ? stripMarkup(String(b.title)) + "." : "";
+    const listItems = Array.isArray(b.items) ? b.items : [];
+    const items = listItems.map((it: any, i: number) => `${i + 1}. ${stripMarkup(String(it ?? ""))}`).join(". ");
     return [head, items].filter(Boolean).join(" ");
   }
   if (b.type === "timeline") {
-    return (b.items || []).map((it: any) => `${it.label}: ${it.desc}`).join(". ");
+    const listItems = Array.isArray(b.items) ? b.items : [];
+    return listItems.map((it: any) => `${it?.label ?? ""}: ${it?.desc ?? ""}`).join(". ");
   }
   if (b.type === "table") {
-    const header = (b.headers || []).join(", ");
-    const rows = (b.rows || []).map((r: string[]) => r.join(", ")).join(". ");
+    const headers = Array.isArray(b.headers) ? b.headers : [];
+    const header = headers.map((h: any) => String(h ?? "")).join(", ");
+    const rawRows = Array.isArray(b.rows) ? b.rows : [];
+    const rows = rawRows.map((r: unknown) => toRowCells(r).join(", ")).filter(Boolean).join(". ");
     return [header, rows].filter(Boolean).join(". ");
   }
   if (b.type === "flowchart") return b.title || "Diagram.";
@@ -344,23 +355,25 @@ export const BlockRenderer = memo(function BlockRenderer({ block, wordOffset = 0
   }
 
   if (b.type === "table") {
+    const headers = Array.isArray(b.headers) ? b.headers : [];
+    const rows = Array.isArray(b.rows) ? b.rows : [];
     return (
       <div className="glass rounded-2xl p-4 overflow-auto">
         {b.title && <div className="font-display font-bold mb-3">{b.title}</div>}
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-border">
-              {(b.headers || []).map((h: string, i: number) => (
+              {headers.map((h: any, i: number) => (
                 <th key={i} className="text-left p-2 font-mono text-xs uppercase text-primary">
-                  <HighlightedText value={h} baseIndex={0} activeIndex={null} />
+                  <HighlightedText value={String(h ?? "")} baseIndex={0} activeIndex={null} />
                 </th>
               ))}
             </tr>
           </thead>
           <tbody>
-            {(b.rows || []).map((r: string[], i: number) => (
+            {rows.map((r: unknown, i: number) => (
               <tr key={i} className="border-b border-border/40">
-                {r.map((c, j) => (
+                {toRowCells(r).map((c, j) => (
                   <td key={j} className="p-2">
                     <HighlightedText value={c} baseIndex={0} activeIndex={null} />
                   </td>
