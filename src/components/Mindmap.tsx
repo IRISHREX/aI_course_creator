@@ -239,11 +239,12 @@ function resolveNodeOverlaps(nodes: PositionedNode[]) {
 
 function layoutMindmap(root: Node) {
   const positioned: PositionedNode[] = [];
-  const branches = root.children || [];
+  const branches = Array.isArray(root?.children) ? root.children : [];
   positioned.push({ node: root, depth: 0, branchIndex: 0, x: CANVAS.cx, y: CANVAS.cy, key: "root", angle: -Math.PI / 2 });
 
   const addChildren = (node: Node, parent: PositionedNode, depth: number, branchIndex: number, baseAngle: number) => {
-    const children = (node.children || []).slice(0, depth === 1 ? 5 : 4);
+    const rawChildren = Array.isArray(node?.children) ? node.children : [];
+    const children = rawChildren.slice(0, depth === 1 ? 5 : 4);
     if (!children.length || depth > 3) return;
     const spread = depth === 1 ? 1.08 : 0.68;
     const radius = depth === 1 ? 355 : 505;
@@ -272,7 +273,8 @@ function layoutMindmap(root: Node) {
 
 function storageKeyForMindmap(root: Node | null | undefined) {
   if (!root) return "mindmap-layout-empty";
-  const raw = `${root.id || "root"}:${root.label || ""}:${(root.children || []).map((child) => child.id || child.label).join("|")}`;
+  const branches = Array.isArray(root.children) ? root.children : [];
+  const raw = `${root.id || "root"}:${root.label || ""}:${branches.map((child) => child?.id || child?.label || "").join("|")}`;
   return `mindmap-layout:${encodeURIComponent(raw).slice(0, 220)}`;
 }
 
@@ -484,7 +486,7 @@ export function Mindmap({
   };
 
   if (!data) return null;
-  const branches = data.children || [];
+  const branches = Array.isArray(data.children) ? data.children : [];
   const byKey = new Map(positioned.map((item) => [item.key, item]));
   const activeTarget = activeKey ? byKey.get(activeKey) : undefined;
   const scale = computeScale();
