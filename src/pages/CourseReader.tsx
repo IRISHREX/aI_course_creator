@@ -15,7 +15,7 @@ import { useIsAdmin } from "@/hooks/useAdmin";
 import { LessonPresentationSlide } from "@/components/LessonPresentationSlide";
 import { flattenMindmapCards } from "@/components/Mindmap";
 import { ProReaderView } from "@/components/ProReaderView";
-import { WhiteboardView, type WhiteboardItem } from "@/components/WhiteboardView";
+import { WhiteboardView, formatTableRowSpeech, type WhiteboardItem } from "@/components/WhiteboardView";
 import { blockToText } from "@/components/BlockRenderer";
 import { SphericalLoader } from "@/components/SphericalLoader";
 import { LessonTerrainBackground } from "@/components/LessonTerrainBackground";
@@ -602,33 +602,37 @@ export default function CourseReader() {
   const whiteboardItems = useMemo<WhiteboardItem[]>(() => {
     if (!current) return [];
     const items: WhiteboardItem[] = [];
+    const cleanMd = (s: string) => s.replace(/\*\*(.+?)\*\*/g, "$1").trim();
+
     const parseLine = (raw: string, isKeyPoint = false): WhiteboardItem => {
       const trimmed = raw.trim();
       const boldMatch = trimmed.match(/^\*\*(.+?)\*\*[:\s—–-]*(.*)$/);
       if (boldMatch) {
         const heading = boldMatch[1].trim();
-        const body = boldMatch[2].trim();
-        return { heading, body, fullText: [heading, body].filter(Boolean).join(": "), isKeyPoint };
+        const body = cleanMd(boldMatch[2]);
+        return { kind: "point", heading, body, fullText: [heading, body].filter(Boolean).join(": "), isKeyPoint };
       }
-      const colonMatch = trimmed.match(/^([A-Za-z0-9][^:]{1,46}):\s+(.+)$/);
+      const colonMatch = trimmed.match(/^([A-Za-z0-9][^:]{1,52}):\s+(.+)$/);
       if (colonMatch && !/^https?$/i.test(colonMatch[1].trim())) {
-        const heading = colonMatch[1].trim();
-        const body = colonMatch[2].trim();
-        return { heading, body, fullText: `${heading}: ${body}`, isKeyPoint };
+        const heading = cleanMd(colonMatch[1]);
+        const body = cleanMd(colonMatch[2]);
+        return { kind: "point", heading, body, fullText: `${heading}: ${body}`, isKeyPoint };
       }
-      const dashMatch = trimmed.match(/^(.{2,46}?)\s+[—–]\s+(.+)$/);
+      const dashMatch = trimmed.match(/^(.{2,52}?)\s+[—–]\s+(.+)$/);
       if (dashMatch) {
-        const heading = dashMatch[1].trim();
-        const body = dashMatch[2].trim();
-        return { heading, body, fullText: `${heading} — ${body}`, isKeyPoint };
+        const heading = cleanMd(dashMatch[1]);
+        const body = cleanMd(dashMatch[2]);
+        return { kind: "point", heading, body, fullText: `${heading} — ${body}`, isKeyPoint };
       }
-      return { body: trimmed, fullText: trimmed, isKeyPoint };
+      const cleaned = cleanMd(trimmed);
+      return { kind: "point", body: cleaned, fullText: cleaned, isKeyPoint };
     };
 
     const blocks = Array.isArray(currentTopic?.content) ? (currentTopic!.content as any[]) : [];
     if (blocks.length > 0) {
       if (currentTopic?.summary?.trim()) {
-        items.push({ heading: "Overview", body: currentTopic.summary.trim(), fullText: `Overview: ${currentTopic.summary.trim()}` });
+        const summaryText = cleanMd(currentTopic.summary);
+        items.push({ kind: "point", heading: "Overview", body: summaryText, fullText: `Overview: ${summaryText}` });
       }
       for (const block of blocks) {
         if (!block || typeof block !== "object") continue;
@@ -638,29 +642,52 @@ export default function CourseReader() {
         } else if (block.type === "text") {
           const val = String(block.value || "").trim();
           if (!val) continue;
-          const firstSentence = val.split(/(?<=[.!?])\s+/)[0]?.trim();
-          if (firstSentence) items.push(parseLine(firstSentence, false));
+          const sentences = val.split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter(Boolean);
+          // Group every 2-3 sentences into a whiteboard node so the full lesson essence is read aloud.
+          for (let i = 0; i < sentences.length; i += 3) {
+            const chunk = sentences.slice(i, i + 3).join(" ");
+            if (chunk) items.push(parseLine(chunk, false));
+          }
         } else if (block.type === "list" && Array.isArray(block.items)) {
-          for (const it of block.items) {
-            const s = String(it || "").trim();
-            if (s) items.push(parseLine(s, false));
+          const listTitle = String(block.title || "").trim();
+          const cleanedBullets = block.items.map((it: any) => cleanMd(String(it || ""))).filter(Boolean);
+          for (let i = 0; i < cleanedBullets.length; i += 4) {
+            const slice = cleanedBullets.slice(i, i + 4);
+            const heading = listTitle ? (i === 0 ? listTitle : `${listTitle} (cont.)`) : undefined;
+            const fullText = [heading, slice.join(". ")].filter(Boolean).join(": ");
+            items.push({ kind: "list", heading, body: slice.join(". "), fullText, bullets: slice });
           }
         } else if (block.type === "timeline" && Array.isArray(block.items)) {
           for (const it of block.items) {
-            const label = String(it?.label || "").trim();
-            const desc = String(it?.desc || "").trim();
-            if (label || desc) items.push({ heading: label || undefined, body: desc, fullText: [label, desc].filter(Boolean).join(": ") });
+            const label = cleanMd(String(it?.label || ""));
+            const desc = cleanMd(String(it?.desc || ""));
+            if (label || desc) {
+              items.push({ kind: "point", heading: label || undefined, body: desc, fullText: [label, desc].filter(Boolean).join(": ") });
+            }
           }
         } else if (block.type === "table" && Array.isArray(block.rows)) {
-          for (const r of block.rows) {
-            if (!Array.isArray(r) || !r.length) continue;
-            const head = String(r[0] || "").trim();
-            const rest = r.slice(1).map((c) => String(c || "").trim()).filter(Boolean).join(" — ");
-            if (head || rest) items.push({ heading: head || undefined, body: rest, fullText: [head, rest].filter(Boolean).join(": ") });
+          const headers = Array.isArray(block.headers)
+            ? block.headers.map((h: any) => cleanMd(String(h || ""))).filter(Boolean)
+            : [];
+          const rows = block.rows
+            .filter((r: any) => Array.isArray(r) && r.length > 0)
+            .map((r: any[]) => r.map((c) => cleanMd(String(c || ""))));
+          if (rows.length > 0) {
+            const tableTitle = cleanMd(String(block.title || headers.join(" vs ") || "Comparison Table"));
+            const spokenRows = rows.map((r: string[]) => formatTableRowSpeech(r, headers)).filter(Boolean).join(". ");
+            const fullText = [tableTitle, spokenRows].filter(Boolean).join(": ");
+            items.push({
+              kind: "table",
+              heading: tableTitle,
+              body: spokenRows,
+              fullText,
+              tableHeaders: headers.length ? headers : undefined,
+              tableRows: rows,
+            });
           }
         } else if (block.type === "flowchart" || block.type === "chart" || block.type === "math" || block.type === "code") {
-          const caption = String(block.title || block.caption || "").trim();
-          if (caption) items.push({ heading: block.type.toUpperCase(), body: caption, fullText: `${block.type}: ${caption}` });
+          const caption = cleanMd(String(block.title || block.caption || ""));
+          if (caption) items.push({ kind: "point", heading: block.type.toUpperCase(), body: caption, fullText: `${block.type}: ${caption}` });
         }
       }
     }
@@ -1055,8 +1082,11 @@ export default function CourseReader() {
         const words = item.fullText.trim().split(/\s+/).filter(Boolean);
         const clampedStart = Math.max(0, Math.min(words.length - 1, startWordIdx));
         const textToSpeak = clampedStart > 0 ? words.slice(clampedStart).join(" ") : item.fullText;
-        if (whiteboardItems[idx + 1]?.fullText) prefetchTts(whiteboardItems[idx + 1].fullText);
-        if (whiteboardItems[idx + 2]?.fullText) prefetchTts(whiteboardItems[idx + 2].fullText);
+        const lineVoice = pickProVoice(idx);
+        const nextVoice1 = whiteboardItems[idx + 1] ? pickProVoice(idx + 1) : undefined;
+        const nextVoice2 = whiteboardItems[idx + 2] ? pickProVoice(idx + 2) : undefined;
+        if (whiteboardItems[idx + 1]?.fullText) prefetchTts(whiteboardItems[idx + 1].fullText, nextVoice1);
+        if (whiteboardItems[idx + 2]?.fullText) prefetchTts(whiteboardItems[idx + 2].fullText, nextVoice2);
         stepTimerRef.current = window.setTimeout(() => {
           if (readTokenRef.current !== token) return;
           speakUtteranceWithWordTracking(
@@ -1069,6 +1099,7 @@ export default function CourseReader() {
             undefined,
             clampedStart,
             item.fullText,
+            lineVoice,
           );
         }, idx > 0 ? 420 : 120);
       };
@@ -1596,7 +1627,6 @@ export default function CourseReader() {
               </div>
 
               {proMode && (
-                <>
                   <div className="space-y-2 border-t border-border/50 pt-3">
                     <Label className="text-xs font-semibold">Pro Letter Transitions</Label>
                     <div className="grid grid-cols-3 gap-1.5">
@@ -1641,10 +1671,12 @@ export default function CourseReader() {
                       })}
                     </div>
                   </div>
+              )}
 
+              {(proMode || whiteboardMode) && (
                   <div className="space-y-2 border-t border-border/50 pt-3">
                     <div className="flex items-center justify-between gap-2">
-                      <Label className="text-xs font-semibold">Pro AI Voice Jumble</Label>
+                      <Label className="text-xs font-semibold">AI Voice Jumble</Label>
                       <Button
                         type="button"
                         size="sm"
@@ -1678,7 +1710,6 @@ export default function CourseReader() {
                       })}
                     </div>
                   </div>
-                </>
               )}
 
               <div className="space-y-2 border-t border-border/50 pt-3">
@@ -1750,9 +1781,16 @@ export default function CourseReader() {
         </div>
       </header>
 
-      <main className="absolute inset-0 z-10 flex items-center justify-center overflow-hidden px-1 py-2 sm:px-3 sm:py-4 lg:px-4">
+      <main
+        className={`absolute inset-0 z-10 flex items-center justify-center overflow-hidden ${
+          whiteboardMode ? "px-1.5 pt-14 pb-[84px] sm:px-3" : "px-1 py-2 sm:px-3 sm:py-4 lg:px-4"
+        }`}
+      >
         {current ? (
-          <div className="relative w-full max-w-[1580px]" style={{ maxWidth: "min(1580px, calc((100vh - 24px) * 1.92))" }}>
+          <div
+            className={whiteboardMode ? "relative h-full w-full" : "relative w-full max-w-[1580px]"}
+            style={whiteboardMode ? undefined : { maxWidth: "min(1580px, calc((100vh - 24px) * 1.92))" }}
+          >
             {whiteboardMode ? (
               <WhiteboardView
                 title={currentTopic?.title || current.title}
