@@ -36,10 +36,10 @@ export function formatTableRowSpeech(row: string[], headers?: string[]): string 
 }
 
 const FONT_FAMILY_MAP: Record<WhiteboardFont, string> = {
+  handwriting: "'Patrick Hand', 'Caveat', cursive",
   roboto: "'Roboto', ui-sans-serif, system-ui, sans-serif",
   times: "'Times New Roman', Times, serif",
   georgia: "Georgia, 'Times New Roman', serif",
-  mono: "'JetBrains Mono', ui-monospace, SFMono-Regular, monospace",
 };
 
 interface WhiteboardViewProps {
@@ -404,7 +404,7 @@ export const WhiteboardView = memo(function WhiteboardView({
   typedWordCount,
   isPlaying,
   surface,
-  font = "roboto",
+  font = "handwriting",
   onToggleSurface,
   mcqCountdown,
   mcqRevealedIndices,
@@ -420,6 +420,9 @@ export const WhiteboardView = memo(function WhiteboardView({
   const currentIdx = activeIndex >= 0 ? Math.min(items.length - 1, activeIndex) : 0;
   const endIdx = activeIndex >= 0 ? currentIdx + 1 : Math.min(items.length, 4);
 
+  const activeItem = activeIndex >= 0 ? items[currentIdx] : undefined;
+  const isMcqScreen = Boolean(activeIndex >= 0 && activeItem?.kind === "mcq");
+
   useEffect(() => {
     if (activeIndex <= 0) {
       setWindowStart(0);
@@ -429,9 +432,12 @@ export const WhiteboardView = memo(function WhiteboardView({
   }, [activeIndex, currentIdx, windowStart, items.length]);
 
   const effectiveStart = Math.min(windowStart, Math.max(0, endIdx - 1));
-  const visibleEntries = items
-    .slice(effectiveStart, endIdx)
-    .map((item, offset) => ({ item, origIdx: effectiveStart + offset }));
+  const visibleEntries = isMcqScreen
+    ? []
+    : items
+        .slice(effectiveStart, endIdx)
+        .filter((it) => it.kind !== "mcq")
+        .map((item, offset) => ({ item, origIdx: effectiveStart + offset }));
 
   const compact =
     visibleEntries.length >= 4 || visibleEntries.some((e) => e.item.kind === "table" || e.item.kind === "mcq");
@@ -478,13 +484,13 @@ export const WhiteboardView = memo(function WhiteboardView({
             "linear-gradient(45deg, #e9eef5 25%, transparent 25%), linear-gradient(-45deg, #e9eef5 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #e9eef5 75%), linear-gradient(-45deg, transparent 75%, #e9eef5 75%)",
           backgroundSize: "28px 28px",
           backgroundPosition: "0 0, 0 14px, 14px -14px, -14px 0px",
-          fontFamily: FONT_FAMILY_MAP[font] || FONT_FAMILY_MAP.roboto,
+          fontFamily: FONT_FAMILY_MAP[font] || FONT_FAMILY_MAP.handwriting,
         }
       : {
           backgroundColor: "#fbf9f4",
           backgroundImage: "radial-gradient(#cbd5e1 1px, transparent 1px)",
           backgroundSize: "22px 22px",
-          fontFamily: FONT_FAMILY_MAP[font] || FONT_FAMILY_MAP.roboto,
+          fontFamily: FONT_FAMILY_MAP[font] || FONT_FAMILY_MAP.handwriting,
         };
 
   const rows: Array<{ rowIdx: number; entryIndices: number[]; reverse: boolean }> = [];
@@ -555,7 +561,98 @@ export const WhiteboardView = memo(function WhiteboardView({
 
       {/* Zero-scroll auto-fit board viewport */}
       <div ref={viewportRef} className="relative flex-1 overflow-hidden p-2 sm:p-2.5">
-        {visibleEntries.length === 0 ? (
+        {isMcqScreen && activeItem ? (
+          <div className="flex h-full w-full items-center justify-center p-2 sm:p-6">
+            <motion.div
+              key={`mcq-screen-${currentIdx}`}
+              initial={{ opacity: 0, scale: 0.96, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              transition={{ duration: 0.3, ease: "easeOut" }}
+              className="w-full max-w-3xl rounded-[26px] border-2 border-indigo-500/80 bg-white/95 p-5 shadow-[0_20px_60px_rgba(79,70,229,0.18)] sm:p-8"
+            >
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider text-indigo-700">
+                  <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-indigo-600 text-xs text-white">
+                    ?
+                  </span>
+                  {activeItem.heading || "MCQ Challenge"}
+                </span>
+                {typeof mcqCountdown === "number" && mcqCountdown > 0 ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/20 px-3.5 py-1 font-mono text-xs font-bold text-amber-800 animate-pulse">
+                    <Clock className="h-3.5 w-3.5" />
+                    Guess in {mcqCountdown}s
+                  </span>
+                ) : mcqRevealedIndices?.[currentIdx] ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600/15 px-3.5 py-1 font-mono text-xs font-bold text-emerald-800">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    Answer Revealed
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-600/10 px-3 py-1 text-xs font-semibold text-indigo-700">
+                    <PenTool className="h-3.5 w-3.5 animate-pulse" />
+                    Reading Question...
+                  </span>
+                )}
+              </div>
+
+              <h3 className="mb-5 text-lg font-bold leading-snug text-slate-950 sm:text-2xl">
+                {activeItem.mcqQuestion}
+              </h3>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {(activeItem.mcqOptions || []).map((opt, oi) => {
+                  const letter = String.fromCharCode(65 + oi);
+                  const isRevealed = Boolean(mcqRevealedIndices?.[currentIdx]);
+                  const isCorrect = activeItem.mcqAnswerIndex === oi;
+                  const isPicked = mcqUserGuesses?.[currentIdx] === oi;
+                  let optClass =
+                    "border-slate-300 bg-slate-50/90 text-slate-900 hover:border-indigo-500 hover:bg-indigo-50/60";
+                  if (isRevealed) {
+                    if (isCorrect) {
+                      optClass = "border-emerald-600 bg-emerald-100 text-emerald-950 font-bold shadow-sm";
+                    } else if (isPicked && !isCorrect) {
+                      optClass = "border-rose-500 bg-rose-100 text-rose-950";
+                    } else {
+                      optClass = "border-slate-200 bg-white/60 text-slate-500";
+                    }
+                  } else if (isPicked) {
+                    optClass = "border-indigo-600 bg-indigo-100 text-indigo-950 font-bold";
+                  }
+                  return (
+                    <button
+                      key={oi}
+                      type="button"
+                      disabled={isRevealed}
+                      onClick={() => onSelectMcqOption?.(currentIdx, oi)}
+                      className={`flex items-start gap-3 rounded-2xl border-2 px-4 py-3 text-left text-sm transition sm:text-base ${optClass}`}
+                    >
+                      <span className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-200 font-mono text-xs font-bold text-slate-800">
+                        {letter}
+                      </span>
+                      <span className="flex-1 leading-snug">{opt}</span>
+                      {isRevealed && isCorrect && (
+                        <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-700" />
+                      )}
+                      {isRevealed && isPicked && !isCorrect && (
+                        <XCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {mcqRevealedIndices?.[currentIdx] && activeItem.mcqOptions && activeItem.mcqAnswerIndex !== undefined && (
+                <div className="mt-5 flex items-center gap-2 rounded-2xl border border-emerald-400 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-900 sm:text-base">
+                  <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-700" />
+                  <span>
+                    Correct Answer: Option {String.fromCharCode(65 + activeItem.mcqAnswerIndex)} —{" "}
+                    {activeItem.mcqOptions[activeItem.mcqAnswerIndex]}
+                  </span>
+                </div>
+              )}
+            </motion.div>
+          </div>
+        ) : visibleEntries.length === 0 ? (
           <div className="grid h-full place-items-center text-sm font-medium text-slate-500">
             No main points available for this lesson.
           </div>

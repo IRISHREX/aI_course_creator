@@ -233,3 +233,11 @@
   1. Added `whiteboardWithMcq` and `whiteboardFont` (`roboto`/`times`/`georgia`/`mono`) to `appSettings.ts` and loaded Roboto in `index.html`.
   2. Added MCQ cards in `WhiteboardView.tsx` with 10s guess countdown, interactive selection, answer reveal, score badge, `rounded-[22px]` corners, and font family support.
   3. Reduced top/bottom margins and footer size in `CourseReader.tsx` for Whiteboard Mode, wired `readBoardAt` MCQ + 10s timer + answer narration, pushed to `origin/production`, and deployed to VPS.
+
+## Whiteboard MCQ Screen, Handwriting Font, 10s Skip & Seekbar
+- **Requester**: sohel (IRISHREX)
+- **Steps**:
+  1. Added dedicated single-question MCQ screen in `WhiteboardView.tsx` and loaded `Patrick Hand` / `Caveat` handwriting fonts in `index.html` & `appSettings.ts`.
+  2. Fixed `LessonPresentationSlide.tsx` fallback icon (`icons[slide.layout] || Sparkles`).
+  3. Added speed-aware 10-second rewind/fast-forward (`skipBySeconds`) and clickable/hoverable progress seekbar (`describeTrackAt` / `seekToRatio`) in `CourseReader.tsx`.
+  4. Verified `npx tsc --noEmit` & `npm run build`, pushed to `origin/production`, and deployed to VPS.

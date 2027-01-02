@@ -235,6 +235,7 @@ export default function CourseReader() {
   const [activeProMindmap, setActiveProMindmap] = useState<any>(null);
   const [typedWordCount, setTypedWordCount] = useState(0);
   const [typedCharCount, setTypedCharCount] = useState(0);
+  const [hoverTrack, setHoverTrack] = useState<{ pct: number; label: string; timeSec: number } | null>(null);
   const [controlsVisible, setControlsVisible] = useState(true);
   const hideTimerRef = useRef<number | null>(null);
   const stepTimerRef = useRef<number | null>(null);
@@ -1418,6 +1419,119 @@ export default function CourseReader() {
     );
   }, [clearTimers, current, currentTopic, customEntry, highlightsMode, proMode, slideLines, speakUtteranceWithWordTracking, supported]);
 
+  const describeTrackAt = useCallback((ratio: number) => {
+    const clamped = Math.max(0, Math.min(1, ratio));
+    const estTotal = Math.max(1, Math.round(lessonTotalWords / (2.5 * speed)));
+    const timeSec = Math.round(clamped * estTotal);
+
+    if (whiteboardMode && whiteboardItems.length > 0 && totalWhiteboardWords > 0) {
+      const targetWord = Math.min(totalWhiteboardWords - 1, Math.floor(clamped * totalWhiteboardWords));
+      let acc = 0;
+      for (let i = 0; i < whiteboardItems.length; i++) {
+        const wc = whiteboardWordCounts[i] || 1;
+        if (targetWord < acc + wc || i === whiteboardItems.length - 1) {
+          const item = whiteboardItems[i];
+          const label = item.heading || item.body.slice(0, 38) || `Point ${i + 1}`;
+          return { entryIdx: i, wordIdx: Math.max(0, targetWord - acc), label, timeSec, pct: clamped };
+        }
+        acc += wc;
+      }
+    }
+
+    if (proMode && slideLines.length > 0 && totalProWords > 0) {
+      const targetWord = Math.min(totalProWords - 1, Math.floor(clamped * totalProWords));
+      let acc = 0;
+      for (let i = 0; i < slideLines.length; i++) {
+        const wc = proLineWordCounts[i] || 1;
+        if (targetWord < acc + wc || i === slideLines.length - 1) {
+          const label = slideLines[i].text.slice(0, 42) + (slideLines[i].text.length > 42 ? "…" : "");
+          return { entryIdx: i, wordIdx: Math.max(0, targetWord - acc), label, timeSec, pct: clamped };
+        }
+        acc += wc;
+      }
+    }
+
+    const words = readText.trim().split(/\s+/).filter(Boolean);
+    const targetWord = words.length ? Math.min(words.length - 1, Math.floor(clamped * words.length)) : 0;
+    const snippet = words.slice(targetWord, targetWord + 5).join(" ");
+    return {
+      entryIdx: 0,
+      wordIdx: targetWord,
+      label: snippet || current?.title || "Lesson",
+      timeSec,
+      pct: clamped,
+    };
+  }, [current?.title, lessonTotalWords, proLineWordCounts, proMode, readText, slideLines, speed, totalProWords, totalWhiteboardWords, whiteboardItems, whiteboardMode, whiteboardWordCounts]);
+
+  const seekToRatio = useCallback((ratio: number) => {
+    if (!current || !supported) return;
+    const info = describeTrackAt(ratio);
+    const modeKey = whiteboardMode ? "whiteboard" : proMode ? "pro" : highlightsMode ? "highlights" : "standard";
+    if (courseSettings.lessonSoundsEnabled) {
+      playLessonSound("tap", true);
+    }
+
+    if (whiteboardMode || proMode) {
+      const resumeObj = {
+        slideId: current.id,
+        modeKey,
+        entryIdx: info.entryIdx,
+        sentenceIdx: 0,
+        wordIdx: info.wordIdx,
+      };
+      startReading(readText, undefined, resumeObj);
+      return;
+    }
+
+    const words = readText.trim().split(/\s+/).filter(Boolean);
+    if (!words.length) return;
+    const clampedIdx = Math.max(0, Math.min(words.length - 1, info.wordIdx));
+    const token = readTokenRef.current + 1;
+    readTokenRef.current = token;
+    clearTimers();
+    window.speechSynthesis.cancel();
+    setSpeechState("playing");
+    speakUtteranceWithWordTracking(
+      words.slice(clampedIdx).join(" "),
+      token,
+      () => setSpeechState("idle"),
+      undefined,
+      clampedIdx,
+      readText,
+    );
+  }, [clearTimers, courseSettings.lessonSoundsEnabled, current, describeTrackAt, highlightsMode, proMode, readText, speakUtteranceWithWordTracking, startReading, supported, whiteboardMode]);
+
+  const skipBySeconds = useCallback((deltaSeconds: number) => {
+    if (!supported || !current) return;
+    const deltaWords = Math.round(deltaSeconds * 2.5 * speed);
+
+    if (whiteboardMode && whiteboardItems.length > 0 && totalWhiteboardWords > 0) {
+      const curItem = Math.max(0, activeItem);
+      let globalWord = 0;
+      for (let i = 0; i < Math.min(curItem, whiteboardWordCounts.length); i++) {
+        globalWord += whiteboardWordCounts[i];
+      }
+      globalWord += Math.max(0, currentSpokenRef.current.wordIdx);
+      const nextGlobal = Math.max(0, Math.min(totalWhiteboardWords - 1, globalWord + deltaWords));
+      seekToRatio(nextGlobal / Math.max(1, totalWhiteboardWords));
+      return;
+    }
+
+    if (proMode && slideLines.length > 0 && totalProWords > 0) {
+      const curItem = Math.max(0, activeItem);
+      let globalWord = 0;
+      for (let i = 0; i < Math.min(curItem, proLineWordCounts.length); i++) {
+        globalWord += proLineWordCounts[i];
+      }
+      globalWord += Math.max(0, currentSpokenRef.current.wordIdx);
+      const nextGlobal = Math.max(0, Math.min(totalProWords - 1, globalWord + deltaWords));
+      seekToRatio(nextGlobal / Math.max(1, totalProWords));
+      return;
+    }
+
+    skipWords(deltaWords);
+  }, [activeItem, current, proLineWordCounts, proMode, seekToRatio, skipWords, slideLines.length, speed, supported, totalProWords, totalWhiteboardWords, whiteboardItems.length, whiteboardMode, whiteboardWordCounts]);
+
   const prevTopicIdRef = useRef<string | undefined>(undefined);
 
   useEffect(() => {
@@ -1696,16 +1810,16 @@ export default function CourseReader() {
                     <Label className="text-xs font-semibold">Board Font</Label>
                     <div className="grid grid-cols-2 gap-1.5">
                       {([
+                        { id: "handwriting", label: "Handwriting" },
                         { id: "roboto", label: "Roboto" },
                         { id: "times", label: "Times New Roman" },
                         { id: "georgia", label: "Georgia" },
-                        { id: "mono", label: "Mono" },
                       ] as const).map((f) => (
                         <Button
                           key={f.id}
                           type="button"
                           size="sm"
-                          variant={(courseSettings.whiteboardFont || "roboto") === f.id ? "hero" : "outline"}
+                          variant={(courseSettings.whiteboardFont || "handwriting") === f.id ? "hero" : "outline"}
                           className="h-7 text-[11px]"
                           onClick={() => setCourseSettingsValue({ ...courseSettings, whiteboardFont: f.id })}
                         >
@@ -1959,7 +2073,7 @@ export default function CourseReader() {
                 typedWordCount={typedWordCount}
                 isPlaying={speechState === "playing"}
                 surface={courseSettings.whiteboardSurface || "whiteboard"}
-                font={courseSettings.whiteboardFont || "roboto"}
+                font={courseSettings.whiteboardFont || "handwriting"}
                 mcqCountdown={mcqCountdown}
                 mcqRevealedIndices={mcqRevealedIndices}
                 mcqUserGuesses={mcqUserGuesses}
@@ -2058,8 +2172,48 @@ export default function CourseReader() {
         <div className="mx-auto max-w-[1320px]">
           <div className={`flex flex-wrap items-center gap-2 sm:gap-3 ${whiteboardMode ? "mb-1" : "mb-2"}`}>
             <span className="hidden max-w-[32%] truncate text-xs text-white/65 sm:block">{current?.title || "Presentation"}</span>
-            <div className="relative h-1.5 min-w-[120px] flex-1 overflow-hidden rounded-full bg-white/10">
-              <div className="absolute inset-y-0 left-0 bg-cyan-300 shadow-[0_0_12px_rgba(34,211,238,0.8)] transition-all duration-300" style={{ width: `${lessonProgress}%` }} />
+            <div
+              role="slider"
+              tabIndex={0}
+              aria-label="Lesson playback progress"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(lessonProgress)}
+              className="group relative flex h-4 min-w-[120px] flex-1 cursor-pointer items-center"
+              onMouseMove={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+                setHoverTrack(describeTrackAt(ratio));
+              }}
+              onMouseLeave={() => setHoverTrack(null)}
+              onClick={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+                seekToRatio(ratio);
+              }}
+            >
+              {hoverTrack && (
+                <div
+                  className="pointer-events-none absolute -top-9 z-40 -translate-x-1/2 whitespace-nowrap rounded-md border border-white/15 bg-slate-950/95 px-2.5 py-1 text-[10px] font-medium text-white shadow-lg"
+                  style={{ left: `${Math.min(94, Math.max(6, hoverTrack.pct * 100))}%` }}
+                >
+                  <span className="text-cyan-300">{hoverTrack.label}</span>
+                  <span className="mx-1.5 text-white/40">·</span>
+                  <span className="font-mono text-white/80">{formatDuration(hoverTrack.timeSec)}</span>
+                </div>
+              )}
+              <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-white/15 transition-all group-hover:h-2">
+                <div
+                  className="absolute inset-y-0 left-0 bg-cyan-300 shadow-[0_0_12px_rgba(34,211,238,0.8)] transition-all duration-150"
+                  style={{ width: `${lessonProgress}%` }}
+                />
+                {hoverTrack && (
+                  <div
+                    className="absolute inset-y-0 w-0.5 bg-white/80"
+                    style={{ left: `${hoverTrack.pct * 100}%` }}
+                  />
+                )}
+              </div>
             </div>
             <span className="font-mono text-[10px] text-white/75">
               {Math.round(lessonProgress)}% · Lesson ~{formatDuration(lessonTotalSec)}
@@ -2090,13 +2244,13 @@ export default function CourseReader() {
                 variant="ghost"
                 size="sm"
                 className="h-9 gap-1 rounded-full px-2 text-xs text-white/75 hover:bg-white/10 hover:text-white"
-                onClick={() => skipWords(-5)}
+                onClick={() => skipBySeconds(-10)}
                 disabled={speechState === "idle"}
-                title="Rewind 5 words"
-                aria-label="Rewind 5 words"
+                title="Rewind 10 seconds"
+                aria-label="Rewind 10 seconds"
               >
                 <Rewind className="h-4 w-4" />
-                <span className="font-mono text-[10px]">5</span>
+                <span className="font-mono text-[10px]">10</span>
               </Button>
               {speechState === "playing" ? (
                 <Button size="icon" onClick={pauseReading} className={`${whiteboardMode ? "h-9 w-9" : "h-12 w-12"} rounded-full bg-cyan-300 text-slate-950 shadow-[0_0_28px_rgba(34,211,238,0.38)] hover:bg-cyan-200`} title="Pause reading" aria-label="Pause reading"><Pause className={whiteboardMode ? "h-4 w-4" : "h-5 w-5"} /></Button>
@@ -2107,10 +2261,10 @@ export default function CourseReader() {
                 variant="ghost"
                 size="sm"
                 className="h-9 gap-1 rounded-full px-2 text-xs text-white/75 hover:bg-white/10 hover:text-white"
-                onClick={() => skipWords(10)}
+                onClick={() => skipBySeconds(10)}
                 disabled={speechState === "idle"}
-                title="Fast forward 10 words"
-                aria-label="Fast forward 10 words"
+                title="Fast forward 10 seconds"
+                aria-label="Fast forward 10 seconds"
               >
                 <span className="font-mono text-[10px]">10</span>
                 <FastForward className="h-4 w-4" />

@@ -43,7 +43,7 @@ function EmphasizedText({ children }: { children: string }) {
 }
 
 export function LessonPresentationSlide({ slide, activeItem, sequence, activeMindmapKey = null }: Props) {
-  const Icon = icons[slide.layout];
+  const Icon = icons[slide.layout] || Sparkles;
   const bullets = slide.bullets || [];
   const items = slide.steps || bullets;
   const titleBullets = bullets.length

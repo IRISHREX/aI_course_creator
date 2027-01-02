@@ -17,7 +17,7 @@ export type LessonVisualStyle =
 export type ProTransitionId = "typewriter" | "slide-left" | "slide-right" | "scale-pop";
 export type ProTransitionMode = "auto" | "jumble" | "single";
 export type WhiteboardSurface = "whiteboard" | "checkerboard";
-export type WhiteboardFont = "roboto" | "times" | "georgia" | "mono";
+export type WhiteboardFont = "handwriting" | "roboto" | "times" | "georgia";
 
 export type AppSettings = {
   profile: {
@@ -114,7 +114,7 @@ export const DEFAULT_COURSE_SETTINGS: CourseSettings = {
   proVoicePool: ["en-US-AriaNeural", "en-US-GuyNeural"],
   whiteboardSurface: "whiteboard",
   whiteboardWithMcq: true,
-  whiteboardFont: "roboto",
+  whiteboardFont: "handwriting",
 };
 
 function mergeAppSettings(value: Partial<AppSettings>): AppSettings {
