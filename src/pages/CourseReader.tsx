@@ -221,6 +221,11 @@ export default function CourseReader() {
   const [proMode, setProMode] = useState(false);
   const [whiteboardMode, setWhiteboardMode] = useState(false);
   const [highlightsMode, setHighlightsMode] = useState(false);
+  const [mcqCountdown, setMcqCountdown] = useState<number | null>(null);
+  const [mcqRevealedIndices, setMcqRevealedIndices] = useState<Record<number, boolean>>({});
+  const [mcqUserGuesses, setMcqUserGuesses] = useState<Record<number, number>>({});
+  const mcqIntervalRef = useRef<number | null>(null);
+  const mcqUserGuessesRef = useRef<Record<number, number>>({});
   const [selectedLang, setSelectedLang] = useState("en");
   const [activeMindmapKey, setActiveMindmapKey] = useState<string | null>(null);
   const [activeLineText, setActiveLineText] = useState("");
@@ -494,6 +499,11 @@ export default function CourseReader() {
       window.clearInterval(charTimerRef.current);
       charTimerRef.current = null;
     }
+    if (mcqIntervalRef.current) {
+      window.clearInterval(mcqIntervalRef.current);
+      mcqIntervalRef.current = null;
+    }
+    setMcqCountdown(null);
     if (ttsAudioRef.current) {
       ttsAudioRef.current.onended = null;
       ttsAudioRef.current.onerror = null;
@@ -519,8 +529,17 @@ export default function CourseReader() {
   useEffect(() => {
     setSlideIndex(0);
     setPendingRead(false);
+    setMcqRevealedIndices({});
+    setMcqUserGuesses({});
+    mcqUserGuessesRef.current = {};
     stopReading();
   }, [course?.id, stopReading]);
+
+  useEffect(() => {
+    setMcqRevealedIndices({});
+    setMcqUserGuesses({});
+    mcqUserGuessesRef.current = {};
+  }, [current?.id]);
 
   type ProItem = { text: string; richBlock?: any; forceKeyPoint?: boolean; mindmap?: any; mindmapCardKey?: string };
 
@@ -701,8 +720,51 @@ export default function CourseReader() {
         : String(current.narration || "").split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter(Boolean);
       for (const line of base) items.push(parseLine(line, false));
     }
+
+    if (courseSettings.whiteboardWithMcq !== false && Array.isArray(currentTopic?.quiz) && currentTopic.quiz.length > 0) {
+      const validMcqs = currentTopic.quiz
+        .slice(0, 10)
+        .filter((q) => q?.q && Array.isArray(q.options) && q.options.length >= 2 && Number.isInteger(q.answer));
+      validMcqs.forEach((q, qi) => {
+        const optSpeech = q.options
+          .map((o, oi) => `Option ${String.fromCharCode(65 + oi)}: ${cleanMd(String(o || ""))}`)
+          .join(". ");
+        const ansIdx = Math.max(0, Math.min(q.options.length - 1, q.answer));
+        const ansLetter = String.fromCharCode(65 + ansIdx);
+        const ansOpt = cleanMd(String(q.options[ansIdx] || ""));
+        const qText = cleanMd(String(q.q || ""));
+        items.push({
+          kind: "mcq",
+          heading: `MCQ ${qi + 1} of ${validMcqs.length}`,
+          body: qText,
+          fullText: `Question ${qi + 1}: ${qText}. ${optSpeech}`,
+          mcqQuestion: qText,
+          mcqOptions: q.options.map((o) => cleanMd(String(o || ""))),
+          mcqAnswerIndex: ansIdx,
+          mcqAnswerText: `Time is up! The correct answer is Option ${ansLetter}: ${ansOpt}.`,
+        });
+      });
+    }
+
     return items;
-  }, [current, currentTopic]);
+  }, [courseSettings.whiteboardWithMcq, current, currentTopic]);
+
+  const whiteboardMcqStats = useMemo(() => {
+    let total = 0;
+    let completed = 0;
+    let score = 0;
+    whiteboardItems.forEach((item, idx) => {
+      if (item.kind !== "mcq") return;
+      total += 1;
+      if (mcqRevealedIndices[idx]) {
+        completed += 1;
+        if (mcqUserGuesses[idx] === item.mcqAnswerIndex) {
+          score += 1;
+        }
+      }
+    });
+    return { total, completed, score };
+  }, [mcqRevealedIndices, mcqUserGuesses, whiteboardItems]);
 
   const activeLineWords = useMemo(() => countWordsInText(activeLineText), [activeLineText]);
   const proLineWordCounts = useMemo(() => slideLines.map((item) => countWordsInText(item.text)), [slideLines]);
@@ -856,6 +918,11 @@ export default function CourseReader() {
       window.clearInterval(charTimerRef.current);
       charTimerRef.current = null;
     }
+    if (mcqIntervalRef.current) {
+      window.clearInterval(mcqIntervalRef.current);
+      mcqIntervalRef.current = null;
+    }
+    setMcqCountdown(null);
 
     const displayFull = fullLineText ?? text;
     const allWords = displayFull.trim().split(/\s+/).filter(Boolean);
@@ -1094,6 +1161,52 @@ export default function CourseReader() {
             token,
             () => {
               if (readTokenRef.current !== token) return;
+              if (item.kind === "mcq" && item.mcqAnswerText) {
+                prefetchTts(item.mcqAnswerText, lineVoice);
+                let remaining = 10;
+                setMcqCountdown(remaining);
+                mcqIntervalRef.current = window.setInterval(() => {
+                  if (readTokenRef.current !== token) {
+                    if (mcqIntervalRef.current) {
+                      window.clearInterval(mcqIntervalRef.current);
+                      mcqIntervalRef.current = null;
+                    }
+                    return;
+                  }
+                  remaining -= 1;
+                  if (remaining > 0) {
+                    setMcqCountdown(remaining);
+                    return;
+                  }
+                  if (mcqIntervalRef.current) {
+                    window.clearInterval(mcqIntervalRef.current);
+                    mcqIntervalRef.current = null;
+                  }
+                  setMcqCountdown(null);
+                  setMcqRevealedIndices((prev) => ({ ...prev, [idx]: true }));
+                  const guessed = mcqUserGuessesRef.current[idx];
+                  const isCorrectGuess = guessed !== undefined && guessed === item.mcqAnswerIndex;
+                  const answerSpeech =
+                    guessed !== undefined
+                      ? isCorrectGuess
+                        ? `Correct! ${item.mcqAnswerText.replace(/^Time is up!\s*/i, "")}`
+                        : `Good try! ${item.mcqAnswerText.replace(/^Time is up!\s*/i, "")}`
+                      : item.mcqAnswerText;
+                  speakUtteranceWithWordTracking(
+                    answerSpeech,
+                    token,
+                    () => {
+                      if (readTokenRef.current !== token) return;
+                      stepTimerRef.current = window.setTimeout(() => readBoardAt(idx + 1, 0), 420);
+                    },
+                    undefined,
+                    0,
+                    answerSpeech,
+                    lineVoice,
+                  );
+                }, 1000);
+                return;
+              }
               stepTimerRef.current = window.setTimeout(() => readBoardAt(idx + 1, 0), 340);
             },
             undefined,
@@ -1457,7 +1570,9 @@ export default function CourseReader() {
       <div className="pointer-events-none absolute inset-0 opacity-20 [background-image:linear-gradient(rgba(255,255,255,0.035)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.035)_1px,transparent_1px)] [background-size:48px_48px]" />
 
       <header
-        className={`absolute inset-x-0 top-0 z-30 flex h-16 items-center justify-between border-b border-white/10 bg-black/55 px-3 backdrop-blur-xl transition-all duration-500 sm:px-6 ${
+        className={`absolute inset-x-0 top-0 z-30 flex items-center justify-between border-b border-white/10 bg-black/55 px-3 backdrop-blur-xl transition-all duration-500 sm:px-5 ${
+          whiteboardMode ? "h-11" : "h-16"
+        } ${
           showChrome ? "translate-y-0 opacity-100" : "pointer-events-none -translate-y-4 opacity-0"
         }`}
       >
@@ -1559,21 +1674,65 @@ export default function CourseReader() {
               </div>
 
               {whiteboardMode && (
-                <div className="space-y-2 border-b border-border/50 pb-3">
-                  <Label className="text-xs font-semibold">Board Surface</Label>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {(["whiteboard", "checkerboard"] as const).map((surf) => (
-                      <Button
-                        key={surf}
-                        type="button"
-                        size="sm"
-                        variant={(courseSettings.whiteboardSurface || "whiteboard") === surf ? "hero" : "outline"}
-                        className="h-7 capitalize text-xs"
-                        onClick={() => setCourseSettingsValue({ ...courseSettings, whiteboardSurface: surf })}
-                      >
-                        {surf}
-                      </Button>
-                    ))}
+                <div className="space-y-3 border-b border-border/50 pb-3">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold">Board Surface</Label>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {(["whiteboard", "checkerboard"] as const).map((surf) => (
+                        <Button
+                          key={surf}
+                          type="button"
+                          size="sm"
+                          variant={(courseSettings.whiteboardSurface || "whiteboard") === surf ? "hero" : "outline"}
+                          className="h-7 capitalize text-xs"
+                          onClick={() => setCourseSettingsValue({ ...courseSettings, whiteboardSurface: surf })}
+                        >
+                          {surf}
+                        </Button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold">Board Font</Label>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {([
+                        { id: "roboto", label: "Roboto" },
+                        { id: "times", label: "Times New Roman" },
+                        { id: "georgia", label: "Georgia" },
+                        { id: "mono", label: "Mono" },
+                      ] as const).map((f) => (
+                        <Button
+                          key={f.id}
+                          type="button"
+                          size="sm"
+                          variant={(courseSettings.whiteboardFont || "roboto") === f.id ? "hero" : "outline"}
+                          className="h-7 text-[11px]"
+                          onClick={() => setCourseSettingsValue({ ...courseSettings, whiteboardFont: f.id })}
+                        >
+                          {f.label}
+                        </Button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold">Lesson MCQs (10s Guess)</Label>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {([
+                        { val: true, label: "With MCQ" },
+                        { val: false, label: "Without MCQ" },
+                      ] as const).map((opt) => (
+                        <Button
+                          key={opt.label}
+                          type="button"
+                          size="sm"
+                          variant={(courseSettings.whiteboardWithMcq !== false) === opt.val ? "neon" : "outline"}
+                          className="h-7 text-xs"
+                          onClick={() => setCourseSettingsValue({ ...courseSettings, whiteboardWithMcq: opt.val })}
+                        >
+                          {opt.label}
+                        </Button>
+                      ))}
+                    </div>
                   </div>
                 </div>
               )}
@@ -1783,7 +1942,7 @@ export default function CourseReader() {
 
       <main
         className={`absolute inset-0 z-10 flex items-center justify-center overflow-hidden ${
-          whiteboardMode ? "px-1.5 pt-14 pb-[84px] sm:px-3" : "px-1 py-2 sm:px-3 sm:py-4 lg:px-4"
+          whiteboardMode ? "px-1 pt-12 pb-[60px] sm:px-2" : "px-1 py-2 sm:px-3 sm:py-4 lg:px-4"
         }`}
       >
         {current ? (
@@ -1800,6 +1959,15 @@ export default function CourseReader() {
                 typedWordCount={typedWordCount}
                 isPlaying={speechState === "playing"}
                 surface={courseSettings.whiteboardSurface || "whiteboard"}
+                font={courseSettings.whiteboardFont || "roboto"}
+                mcqCountdown={mcqCountdown}
+                mcqRevealedIndices={mcqRevealedIndices}
+                mcqUserGuesses={mcqUserGuesses}
+                mcqStats={whiteboardMcqStats}
+                onSelectMcqOption={(itemIdx, optIdx) => {
+                  mcqUserGuessesRef.current = { ...mcqUserGuessesRef.current, [itemIdx]: optIdx };
+                  setMcqUserGuesses((prev) => ({ ...prev, [itemIdx]: optIdx }));
+                }}
                 onToggleSurface={() =>
                   setCourseSettingsValue({
                     ...courseSettings,
@@ -1881,12 +2049,14 @@ export default function CourseReader() {
       </main>
 
       <footer
-        className={`absolute inset-x-0 bottom-0 z-30 border-t border-white/10 bg-black/60 px-3 pb-3 pt-2 backdrop-blur-xl transition-all duration-500 sm:px-6 ${
+        className={`absolute inset-x-0 bottom-0 z-30 border-t border-white/10 bg-black/60 backdrop-blur-xl transition-all duration-500 ${
+          whiteboardMode ? "px-2 pb-1.5 pt-1 sm:px-4" : "px-3 pb-3 pt-2 sm:px-6"
+        } ${
           showChrome ? "translate-y-0 opacity-100" : "pointer-events-none translate-y-4 opacity-0"
         }`}
       >
         <div className="mx-auto max-w-[1320px]">
-          <div className="mb-2 flex flex-wrap items-center gap-2 sm:gap-3">
+          <div className={`flex flex-wrap items-center gap-2 sm:gap-3 ${whiteboardMode ? "mb-1" : "mb-2"}`}>
             <span className="hidden max-w-[32%] truncate text-xs text-white/65 sm:block">{current?.title || "Presentation"}</span>
             <div className="relative h-1.5 min-w-[120px] flex-1 overflow-hidden rounded-full bg-white/10">
               <div className="absolute inset-y-0 left-0 bg-cyan-300 shadow-[0_0_12px_rgba(34,211,238,0.8)] transition-all duration-300" style={{ width: `${lessonProgress}%` }} />
@@ -1929,9 +2099,9 @@ export default function CourseReader() {
                 <span className="font-mono text-[10px]">5</span>
               </Button>
               {speechState === "playing" ? (
-                <Button size="icon" onClick={pauseReading} className="h-12 w-12 rounded-full bg-cyan-300 text-slate-950 shadow-[0_0_28px_rgba(34,211,238,0.38)] hover:bg-cyan-200" title="Pause reading" aria-label="Pause reading"><Pause className="h-5 w-5" /></Button>
+                <Button size="icon" onClick={pauseReading} className={`${whiteboardMode ? "h-9 w-9" : "h-12 w-12"} rounded-full bg-cyan-300 text-slate-950 shadow-[0_0_28px_rgba(34,211,238,0.38)] hover:bg-cyan-200`} title="Pause reading" aria-label="Pause reading"><Pause className={whiteboardMode ? "h-4 w-4" : "h-5 w-5"} /></Button>
               ) : (
-                <Button size="icon" onClick={playCurrent} className="h-12 w-12 rounded-full bg-cyan-300 text-slate-950 shadow-[0_0_28px_rgba(34,211,238,0.38)] hover:bg-cyan-200" title={speechState === "paused" ? "Resume reading" : "Read slide"} aria-label={speechState === "paused" ? "Resume reading" : "Read slide"}><Play className="ml-0.5 h-5 w-5" /></Button>
+                <Button size="icon" onClick={playCurrent} className={`${whiteboardMode ? "h-9 w-9" : "h-12 w-12"} rounded-full bg-cyan-300 text-slate-950 shadow-[0_0_28px_rgba(34,211,238,0.38)] hover:bg-cyan-200`} title={speechState === "paused" ? "Resume reading" : "Read slide"} aria-label={speechState === "paused" ? "Resume reading" : "Read slide"}><Play className={`ml-0.5 ${whiteboardMode ? "h-4 w-4" : "h-5 w-5"}`} /></Button>
               )}
               <Button
                 variant="ghost"

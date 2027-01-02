@@ -226,3 +226,10 @@
   2. Updated `CourseReader.tsx` to extract full 2–3 sentence lesson essence, grouped lists, and comparison tables (`formatTableRowSpeech` reading headers + cells).
   3. Enabled `AI Voice Jumble` and `pickProVoice` narrator/language selection in Whiteboard Mode.
   4. Verified `npx tsc --noEmit` & `npm run build`, pushed to `origin/production`, and deployed to VPS.
+
+## Whiteboard Mode MCQs, Rounded Cards, Fonts & Compact Chrome
+- **Requester**: sohel (IRISHREX)
+- **Steps**:
+  1. Added `whiteboardWithMcq` and `whiteboardFont` (`roboto`/`times`/`georgia`/`mono`) to `appSettings.ts` and loaded Roboto in `index.html`.
+  2. Added MCQ cards in `WhiteboardView.tsx` with 10s guess countdown, interactive selection, answer reveal, score badge, `rounded-[22px]` corners, and font family support.
+  3. Reduced top/bottom margins and footer size in `CourseReader.tsx` for Whiteboard Mode, wired `readBoardAt` MCQ + 10s timer + answer narration, pushed to `origin/production`, and deployed to VPS.

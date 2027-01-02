@@ -1,17 +1,21 @@
 import { Fragment, memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Eraser, PenTool } from "lucide-react";
-import type { WhiteboardSurface } from "@/lib/appSettings";
+import { CheckCircle2, Clock, Eraser, HelpCircle, PenTool, XCircle } from "lucide-react";
+import type { WhiteboardFont, WhiteboardSurface } from "@/lib/appSettings";
 
 export interface WhiteboardItem {
   heading?: string;
   body: string;
   fullText: string;
   isKeyPoint?: boolean;
-  kind?: "point" | "table" | "list";
+  kind?: "point" | "table" | "list" | "mcq";
   bullets?: string[];
   tableHeaders?: string[];
   tableRows?: string[][];
+  mcqQuestion?: string;
+  mcqOptions?: string[];
+  mcqAnswerIndex?: number;
+  mcqAnswerText?: string;
 }
 
 export function formatTableRowSpeech(row: string[], headers?: string[]): string {
@@ -31,6 +35,13 @@ export function formatTableRowSpeech(row: string[], headers?: string[]): string 
   return cells.map((x) => x.cell).join(" — ");
 }
 
+const FONT_FAMILY_MAP: Record<WhiteboardFont, string> = {
+  roboto: "'Roboto', ui-sans-serif, system-ui, sans-serif",
+  times: "'Times New Roman', Times, serif",
+  georgia: "Georgia, 'Times New Roman', serif",
+  mono: "'JetBrains Mono', ui-monospace, SFMono-Regular, monospace",
+};
+
 interface WhiteboardViewProps {
   title: string;
   eyebrow?: string;
@@ -39,7 +50,13 @@ interface WhiteboardViewProps {
   typedWordCount: number;
   isPlaying: boolean;
   surface: WhiteboardSurface;
+  font?: WhiteboardFont;
   onToggleSurface?: () => void;
+  mcqCountdown?: number | null;
+  mcqRevealedIndices?: Record<number, boolean>;
+  mcqUserGuesses?: Record<number, number>;
+  onSelectMcqOption?: (itemIndex: number, optionIndex: number) => void;
+  mcqStats?: { total: number; completed: number; score: number };
 }
 
 const MARKER_BORDER_COLORS = [
@@ -69,8 +86,8 @@ function DrawnArrow({
         className="flex items-center justify-center shrink-0"
       >
         <svg
-          width={compact ? 36 : 46}
-          height={compact ? 24 : 30}
+          width={compact ? 34 : 44}
+          height={compact ? 22 : 28}
           viewBox="0 0 52 32"
           fill="none"
           aria-hidden="true"
@@ -108,7 +125,7 @@ function DrawnArrow({
       exit={{ opacity: 0, scale: 0.5, filter: "blur(3px)", transition: { duration: 0.22 } }}
       className="my-0.5 flex justify-center"
     >
-      <svg width={compact ? 32 : 40} height={compact ? 28 : 36} viewBox="0 0 44 44" fill="none" aria-hidden="true">
+      <svg width={compact ? 30 : 38} height={compact ? 26 : 34} viewBox="0 0 44 44" fill="none" aria-hidden="true">
         <motion.path
           d="M22 4 C20 14, 24 22, 22 36"
           stroke="#2563eb"
@@ -140,6 +157,10 @@ function WhiteboardCard({
   isPlaying,
   typedWordCount,
   compact,
+  mcqCountdown,
+  isMcqRevealed,
+  mcqUserGuess,
+  onSelectMcqOption,
 }: {
   item: WhiteboardItem;
   idx: number;
@@ -147,6 +168,10 @@ function WhiteboardCard({
   isPlaying: boolean;
   typedWordCount: number;
   compact: boolean;
+  mcqCountdown?: number | null;
+  isMcqRevealed?: boolean;
+  mcqUserGuess?: number;
+  onSelectMcqOption?: (itemIndex: number, optionIndex: number) => void;
 }) {
   const words = item.fullText.trim().split(/\s+/).filter(Boolean);
   const headingWords = item.heading ? item.heading.trim().split(/\s+/).filter(Boolean) : [];
@@ -160,11 +185,16 @@ function WhiteboardCard({
     : 0;
   const visibleBodyCount = Math.max(0, spokenCount - headingWords.length);
 
-  const cardStyle = item.isKeyPoint
-    ? MARKER_BORDER_COLORS[idx % MARKER_BORDER_COLORS.length]
-    : isCurrent
-      ? "border-blue-600/80 bg-white/95 text-slate-900 shadow-[0_8px_24px_rgba(37,99,235,0.16)]"
-      : "border-slate-300/90 bg-white/92 text-slate-800";
+  const cardStyle =
+    item.kind === "mcq"
+      ? isCurrent
+        ? "border-indigo-600/85 bg-indigo-50/90 text-slate-900 shadow-[0_10px_28px_rgba(79,70,229,0.18)]"
+        : "border-indigo-400/70 bg-indigo-50/65 text-slate-800"
+      : item.isKeyPoint
+        ? MARKER_BORDER_COLORS[idx % MARKER_BORDER_COLORS.length]
+        : isCurrent
+          ? "border-blue-600/80 bg-white/95 text-slate-900 shadow-[0_8px_24px_rgba(37,99,235,0.16)]"
+          : "border-slate-300/90 bg-white/92 text-slate-800";
 
   let consumedWords = headingWords.length;
 
@@ -182,34 +212,51 @@ function WhiteboardCard({
         transition: { duration: 0.34, ease: "easeIn" },
       }}
       transition={{ duration: 0.28, ease: "easeOut" }}
-      className={`relative h-full rounded-xl border-2 transition-colors ${
-        compact ? "px-3 py-2" : "px-4 py-3"
+      className={`relative h-full rounded-[22px] border-2 transition-colors ${
+        compact ? "px-3.5 py-2.5" : "px-4 py-3.5"
       } ${cardStyle}`}
     >
       <div className="mb-1 flex items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-blue-700">
-          <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-blue-600 text-[9px] text-white">
+          <span
+            className={`inline-flex h-4 w-4 items-center justify-center rounded-full text-[9px] text-white ${
+              item.kind === "mcq" ? "bg-indigo-600" : "bg-blue-600"
+            }`}
+          >
             {idx + 1}
           </span>
-          {item.kind === "table"
-            ? "Comparison Table"
-            : item.isKeyPoint
-              ? "Key Point"
-              : idx === 0 && item.heading?.toLowerCase() === "overview"
-                ? "Lesson Overview"
-                : "Main Point"}
+          {item.kind === "mcq"
+            ? "MCQ Challenge"
+            : item.kind === "table"
+              ? "Comparison Table"
+              : item.isKeyPoint
+                ? "Key Point"
+                : idx === 0 && item.heading?.toLowerCase() === "overview"
+                  ? "Lesson Overview"
+                  : "Main Point"}
         </span>
-        {isCurrent && isPlaying && (
+
+        {item.kind === "mcq" && isCurrent && typeof mcqCountdown === "number" && mcqCountdown > 0 ? (
+          <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2.5 py-0.5 font-mono text-[11px] font-bold text-amber-800 animate-pulse">
+            <Clock className="h-3 w-3" />
+            Guess: {mcqCountdown}s
+          </span>
+        ) : item.kind === "mcq" && isMcqRevealed ? (
+          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600/15 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-800">
+            <CheckCircle2 className="h-3 w-3" />
+            Answer Revealed
+          </span>
+        ) : isCurrent && isPlaying ? (
           <span className="inline-flex items-center gap-1 rounded-full bg-blue-600/10 px-2 py-0.5 text-[10px] font-semibold text-blue-700">
             <PenTool className="h-3 w-3 animate-pulse" />
             Writing...
           </span>
-        )}
+        ) : null}
       </div>
 
       {item.heading && (
         <h3
-          className={`mb-1 font-display font-extrabold tracking-tight text-slate-950 ${
+          className={`mb-1 font-extrabold tracking-tight text-slate-950 ${
             compact ? "text-xs sm:text-sm" : "text-sm sm:text-base"
           }`}
         >
@@ -220,8 +267,51 @@ function WhiteboardCard({
         </h3>
       )}
 
-      {item.kind === "table" && item.tableRows && item.tableRows.length > 0 ? (
-        <div className="mt-1 rounded-lg border border-slate-300 bg-white/95">
+      {item.kind === "mcq" && item.mcqQuestion && Array.isArray(item.mcqOptions) ? (
+        <div className="mt-1 space-y-2">
+          <p className={`font-semibold leading-snug text-slate-900 ${compact ? "text-xs" : "text-xs sm:text-sm"}`}>
+            {item.mcqQuestion}
+          </p>
+          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+            {item.mcqOptions.map((opt, oi) => {
+              const letter = String.fromCharCode(65 + oi);
+              const isCorrect = item.mcqAnswerIndex === oi;
+              const isPicked = mcqUserGuess === oi;
+              let optClass = "border-slate-300 bg-white/90 text-slate-800 hover:border-indigo-400 hover:bg-white";
+              if (isMcqRevealed) {
+                if (isCorrect) {
+                  optClass = "border-emerald-600 bg-emerald-100/95 text-emerald-950 font-semibold";
+                } else if (isPicked && !isCorrect) {
+                  optClass = "border-rose-500 bg-rose-100/90 text-rose-900";
+                } else {
+                  optClass = "border-slate-200 bg-white/60 text-slate-500";
+                }
+              } else if (isPicked) {
+                optClass = "border-indigo-600 bg-indigo-100 text-indigo-950 font-semibold";
+              }
+              return (
+                <button
+                  key={oi}
+                  type="button"
+                  disabled={Boolean(isMcqRevealed)}
+                  onClick={() => onSelectMcqOption?.(idx, oi)}
+                  className={`flex items-start gap-2 rounded-xl border px-2.5 py-1.5 text-left transition ${
+                    compact ? "text-[11px]" : "text-xs"
+                  } ${optClass}`}
+                >
+                  <span className="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-slate-200/80 font-mono text-[10px] font-bold text-slate-800">
+                    {letter}
+                  </span>
+                  <span className="flex-1 leading-snug">{opt}</span>
+                  {isMcqRevealed && isCorrect && <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-700" />}
+                  {isMcqRevealed && isPicked && !isCorrect && <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600" />}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : item.kind === "table" && item.tableRows && item.tableRows.length > 0 ? (
+        <div className="mt-1 overflow-hidden rounded-xl border border-slate-300 bg-white/95">
           <table className={`w-full border-collapse text-left ${compact ? "text-[11px] leading-snug" : "text-xs"}`}>
             {item.tableHeaders && item.tableHeaders.length > 0 && (
               <thead>
@@ -314,7 +404,13 @@ export const WhiteboardView = memo(function WhiteboardView({
   typedWordCount,
   isPlaying,
   surface,
+  font = "roboto",
   onToggleSurface,
+  mcqCountdown,
+  mcqRevealedIndices,
+  mcqUserGuesses,
+  onSelectMcqOption,
+  mcqStats,
 }: WhiteboardViewProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
@@ -324,7 +420,6 @@ export const WhiteboardView = memo(function WhiteboardView({
   const currentIdx = activeIndex >= 0 ? Math.min(items.length - 1, activeIndex) : 0;
   const endIdx = activeIndex >= 0 ? currentIdx + 1 : Math.min(items.length, 4);
 
-  // Reset or rewind windowStart when user restarts, seeks backward, or changes lesson.
   useEffect(() => {
     if (activeIndex <= 0) {
       setWindowStart(0);
@@ -339,7 +434,7 @@ export const WhiteboardView = memo(function WhiteboardView({
     .map((item, offset) => ({ item, origIdx: effectiveStart + offset }));
 
   const compact =
-    visibleEntries.length >= 4 || visibleEntries.some((e) => e.item.kind === "table");
+    visibleEntries.length >= 4 || visibleEntries.some((e) => e.item.kind === "table" || e.item.kind === "mcq");
   const colsPerRow = visibleEntries.length >= 5 ? 3 : 2;
 
   useLayoutEffect(() => {
@@ -348,8 +443,8 @@ export const WhiteboardView = memo(function WhiteboardView({
     if (!vp || !ct) return;
 
     const recalc = () => {
-      const availH = vp.clientHeight - 16;
-      const availW = vp.clientWidth - 16;
+      const availH = vp.clientHeight - 14;
+      const availW = vp.clientWidth - 14;
       const needH = ct.scrollHeight;
       const needW = ct.scrollWidth;
       if (availH <= 0 || availW <= 0 || needH <= 0 || needW <= 0) {
@@ -357,11 +452,9 @@ export const WhiteboardView = memo(function WhiteboardView({
         return;
       }
 
-      // Device-aware minimum zoom-out limit (phone stays >= 72%, tablet >= 65%, laptop >= 60%).
       const minScale = availW < 640 ? 0.72 : availW < 1024 ? 0.65 : 0.60;
       const rawScale = Math.min(1, availH / needH, availW / needW);
 
-      // If zooming out exceeds the readable threshold and older drawings exist, erase the oldest one.
       if (rawScale < minScale && effectiveStart < currentIdx) {
         setWindowStart((prev) => Math.min(currentIdx, Math.max(prev + 1, effectiveStart + 1)));
         return;
@@ -375,7 +468,7 @@ export const WhiteboardView = memo(function WhiteboardView({
     ro.observe(vp);
     ro.observe(ct);
     return () => ro.disconnect();
-  }, [visibleEntries.length, typedWordCount, currentIdx, effectiveStart, compact, colsPerRow]);
+  }, [visibleEntries.length, typedWordCount, currentIdx, effectiveStart, compact, colsPerRow, mcqCountdown]);
 
   const surfaceStyle =
     surface === "checkerboard"
@@ -385,14 +478,15 @@ export const WhiteboardView = memo(function WhiteboardView({
             "linear-gradient(45deg, #e9eef5 25%, transparent 25%), linear-gradient(-45deg, #e9eef5 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #e9eef5 75%), linear-gradient(-45deg, transparent 75%, #e9eef5 75%)",
           backgroundSize: "28px 28px",
           backgroundPosition: "0 0, 0 14px, 14px -14px, -14px 0px",
+          fontFamily: FONT_FAMILY_MAP[font] || FONT_FAMILY_MAP.roboto,
         }
       : {
           backgroundColor: "#fbf9f4",
           backgroundImage: "radial-gradient(#cbd5e1 1px, transparent 1px)",
           backgroundSize: "22px 22px",
+          fontFamily: FONT_FAMILY_MAP[font] || FONT_FAMILY_MAP.roboto,
         };
 
-  // Build serpentine rows of `colsPerRow` items (L->R, down, R->L, down, ...).
   const rows: Array<{ rowIdx: number; entryIndices: number[]; reverse: boolean }> = [];
   for (let i = 0; i < visibleEntries.length; i += colsPerRow) {
     const rowIdx = Math.floor(i / colsPerRow);
@@ -406,23 +500,29 @@ export const WhiteboardView = memo(function WhiteboardView({
 
   return (
     <div
-      className="relative flex h-full w-full flex-col overflow-hidden rounded-xl border-2 border-slate-700/80 shadow-[0_24px_80px_rgba(0,0,0,0.6)]"
+      className="relative flex h-full w-full flex-col overflow-hidden rounded-2xl border-2 border-slate-700/80 shadow-[0_24px_80px_rgba(0,0,0,0.6)]"
       style={surfaceStyle}
     >
       {/* Compact top board tray */}
-      <div className="flex items-center justify-between gap-3 border-b border-slate-300/80 bg-white/85 px-4 py-2 backdrop-blur-sm">
+      <div className="flex items-center justify-between gap-3 border-b border-slate-300/80 bg-white/85 px-4 py-1.5 backdrop-blur-sm">
         <div className="min-w-0 flex items-baseline gap-2.5">
           {eyebrow && (
             <span className="shrink-0 font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-blue-700">
               {eyebrow}
             </span>
           )}
-          <h2 className="truncate font-display text-sm font-extrabold text-slate-900 sm:text-base">
+          <h2 className="truncate text-sm font-extrabold text-slate-900 sm:text-base">
             {title}
           </h2>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {mcqStats && mcqStats.total > 0 && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-indigo-300 bg-indigo-50 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-indigo-800">
+              <HelpCircle className="h-3 w-3" />
+              MCQs {mcqStats.completed}/{mcqStats.total} · Score {mcqStats.score}
+            </span>
+          )}
           {effectiveStart > 0 && (
             <span
               className="hidden sm:inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 font-mono text-[10px] font-medium text-amber-800"
@@ -454,7 +554,7 @@ export const WhiteboardView = memo(function WhiteboardView({
       </div>
 
       {/* Zero-scroll auto-fit board viewport */}
-      <div ref={viewportRef} className="relative flex-1 overflow-hidden p-2 sm:p-3">
+      <div ref={viewportRef} className="relative flex-1 overflow-hidden p-2 sm:p-2.5">
         {visibleEntries.length === 0 ? (
           <div className="grid h-full place-items-center text-sm font-medium text-slate-500">
             No main points available for this lesson.
@@ -515,6 +615,10 @@ export const WhiteboardView = memo(function WhiteboardView({
                                       isPlaying={isPlaying}
                                       typedWordCount={typedWordCount}
                                       compact={compact}
+                                      mcqCountdown={entry.origIdx === currentIdx ? mcqCountdown : null}
+                                      isMcqRevealed={Boolean(mcqRevealedIndices?.[entry.origIdx])}
+                                      mcqUserGuess={mcqUserGuesses?.[entry.origIdx]}
+                                      onSelectMcqOption={onSelectMcqOption}
                                     />
                                   )}
                                 </div>
@@ -528,7 +632,7 @@ export const WhiteboardView = memo(function WhiteboardView({
                                         compact={compact}
                                       />
                                     ) : (
-                                      <div className={compact ? "w-9" : "w-11"} />
+                                      <div className={compact ? "w-8" : "w-10"} />
                                     )}
                                   </div>
                                 )}
@@ -563,7 +667,7 @@ export const WhiteboardView = memo(function WhiteboardView({
                                     )}
                                   </div>
                                   {colPos < colsPerRow - 1 && (
-                                    <div className={compact ? "w-9" : "w-11"} />
+                                    <div className={compact ? "w-8" : "w-10"} />
                                   )}
                                 </Fragment>
                               );
