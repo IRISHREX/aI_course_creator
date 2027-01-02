@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { ArrowLeft, Atom, AudioLines, Bird, BookOpen, Dna, FastForward, Feather, FileText, Flame, Gauge, Languages, ListTree, Maximize2, Minimize2, MonitorOff, MonitorPlay, Orbit, Pause, Plane, Play, Rewind, RotateCcw, Settings2, Shapes, Share2, Shuffle, SkipBack, SkipForward, Sparkles, Square, Waves } from "lucide-react";
+import { ArrowLeft, Atom, AudioLines, Bird, BookOpen, Dna, FastForward, Feather, FileText, Flame, Gauge, Languages, ListTree, Maximize2, Minimize2, MonitorOff, MonitorPlay, Orbit, Pause, PenTool, Plane, Play, Rewind, RotateCcw, Settings2, Shapes, Share2, Shuffle, SkipBack, SkipForward, Sparkles, Square, Waves } from "lucide-react";
 import { toast } from "sonner";
 import { backendApi } from "@/integrations/api/client";
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,7 @@ import { useIsAdmin } from "@/hooks/useAdmin";
 import { LessonPresentationSlide } from "@/components/LessonPresentationSlide";
 import { flattenMindmapCards } from "@/components/Mindmap";
 import { ProReaderView } from "@/components/ProReaderView";
+import { WhiteboardView, type WhiteboardItem } from "@/components/WhiteboardView";
 import { blockToText } from "@/components/BlockRenderer";
 import { SphericalLoader } from "@/components/SphericalLoader";
 import { LessonTerrainBackground } from "@/components/LessonTerrainBackground";
@@ -218,6 +219,7 @@ export default function CourseReader() {
   const [slidesOpen, setSlidesOpen] = useState(false);
   const [contentOpen, setContentOpen] = useState(false);
   const [proMode, setProMode] = useState(false);
+  const [whiteboardMode, setWhiteboardMode] = useState(false);
   const [highlightsMode, setHighlightsMode] = useState(false);
   const [selectedLang, setSelectedLang] = useState("en");
   const [activeMindmapKey, setActiveMindmapKey] = useState<string | null>(null);
@@ -597,9 +599,89 @@ export default function CourseReader() {
     return items;
   }, [current, currentTopic, customEntry]);
 
+  const whiteboardItems = useMemo<WhiteboardItem[]>(() => {
+    if (!current) return [];
+    const items: WhiteboardItem[] = [];
+    const parseLine = (raw: string, isKeyPoint = false): WhiteboardItem => {
+      const trimmed = raw.trim();
+      const boldMatch = trimmed.match(/^\*\*(.+?)\*\*[:\s—–-]*(.*)$/);
+      if (boldMatch) {
+        const heading = boldMatch[1].trim();
+        const body = boldMatch[2].trim();
+        return { heading, body, fullText: [heading, body].filter(Boolean).join(": "), isKeyPoint };
+      }
+      const colonMatch = trimmed.match(/^([A-Za-z0-9][^:]{1,46}):\s+(.+)$/);
+      if (colonMatch && !/^https?$/i.test(colonMatch[1].trim())) {
+        const heading = colonMatch[1].trim();
+        const body = colonMatch[2].trim();
+        return { heading, body, fullText: `${heading}: ${body}`, isKeyPoint };
+      }
+      const dashMatch = trimmed.match(/^(.{2,46}?)\s+[—–]\s+(.+)$/);
+      if (dashMatch) {
+        const heading = dashMatch[1].trim();
+        const body = dashMatch[2].trim();
+        return { heading, body, fullText: `${heading} — ${body}`, isKeyPoint };
+      }
+      return { body: trimmed, fullText: trimmed, isKeyPoint };
+    };
+
+    const blocks = Array.isArray(currentTopic?.content) ? (currentTopic!.content as any[]) : [];
+    if (blocks.length > 0) {
+      if (currentTopic?.summary?.trim()) {
+        items.push({ heading: "Overview", body: currentTopic.summary.trim(), fullText: `Overview: ${currentTopic.summary.trim()}` });
+      }
+      for (const block of blocks) {
+        if (!block || typeof block !== "object") continue;
+        if (block.type === "highlight") {
+          const val = String(block.value || "").trim();
+          if (val) items.push(parseLine(val, true));
+        } else if (block.type === "text") {
+          const val = String(block.value || "").trim();
+          if (!val) continue;
+          const firstSentence = val.split(/(?<=[.!?])\s+/)[0]?.trim();
+          if (firstSentence) items.push(parseLine(firstSentence, false));
+        } else if (block.type === "list" && Array.isArray(block.items)) {
+          for (const it of block.items) {
+            const s = String(it || "").trim();
+            if (s) items.push(parseLine(s, false));
+          }
+        } else if (block.type === "timeline" && Array.isArray(block.items)) {
+          for (const it of block.items) {
+            const label = String(it?.label || "").trim();
+            const desc = String(it?.desc || "").trim();
+            if (label || desc) items.push({ heading: label || undefined, body: desc, fullText: [label, desc].filter(Boolean).join(": ") });
+          }
+        } else if (block.type === "table" && Array.isArray(block.rows)) {
+          for (const r of block.rows) {
+            if (!Array.isArray(r) || !r.length) continue;
+            const head = String(r[0] || "").trim();
+            const rest = r.slice(1).map((c) => String(c || "").trim()).filter(Boolean).join(" — ");
+            if (head || rest) items.push({ heading: head || undefined, body: rest, fullText: [head, rest].filter(Boolean).join(": ") });
+          }
+        } else if (block.type === "flowchart" || block.type === "chart" || block.type === "math" || block.type === "code") {
+          const caption = String(block.title || block.caption || "").trim();
+          if (caption) items.push({ heading: block.type.toUpperCase(), body: caption, fullText: `${block.type}: ${caption}` });
+        }
+      }
+    }
+
+    if (items.length === 0) {
+      const fallback = (current.steps?.length ? current.steps : current.bullets?.length ? current.bullets : [])
+        .map((s) => String(s).trim())
+        .filter(Boolean);
+      const base = fallback.length
+        ? fallback
+        : String(current.narration || "").split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter(Boolean);
+      for (const line of base) items.push(parseLine(line, false));
+    }
+    return items;
+  }, [current, currentTopic]);
+
   const activeLineWords = useMemo(() => countWordsInText(activeLineText), [activeLineText]);
   const proLineWordCounts = useMemo(() => slideLines.map((item) => countWordsInText(item.text)), [slideLines]);
   const totalProWords = useMemo(() => proLineWordCounts.reduce((a, b) => a + b, 0), [proLineWordCounts]);
+  const whiteboardWordCounts = useMemo(() => whiteboardItems.map((item) => countWordsInText(item.fullText)), [whiteboardItems]);
+  const totalWhiteboardWords = useMemo(() => whiteboardWordCounts.reduce((a, b) => a + b, 0), [whiteboardWordCounts]);
   const readTextWords = useMemo(() => countWordsInText(readText), [readText]);
 
   const activeMapForCount = current?.mindmap || (highlightsMode ? (currentTopic as any)?.mindmap : null);
@@ -609,6 +691,20 @@ export default function CourseReader() {
   );
 
   const { lessonProgress, lessonTotalWords } = useMemo(() => {
+    if (whiteboardMode && totalWhiteboardWords > 0) {
+      const doneIdx = Math.max(0, activeItem);
+      let doneWords = 0;
+      for (let i = 0; i < Math.min(doneIdx, whiteboardWordCounts.length); i++) {
+        doneWords += whiteboardWordCounts[i];
+      }
+      if (speechState !== "idle" && activeItem >= 0) {
+        doneWords += Math.min(whiteboardWordCounts[activeItem] || 0, typedWordCount);
+      }
+      const pct = speechState === "idle" && activeItem < 0
+        ? 0
+        : Math.min(100, Math.max(0, (doneWords / totalWhiteboardWords) * 100));
+      return { lessonProgress: pct, lessonTotalWords: totalWhiteboardWords };
+    }
     if (proMode && totalProWords > 0) {
       const doneIdx = Math.max(0, activeItem);
       let doneWords = 0;
@@ -638,7 +734,7 @@ export default function CourseReader() {
       ? 0
       : Math.min(100, Math.max(0, (typedWordCount / total) * 100));
     return { lessonProgress: pct, lessonTotalWords: total };
-  }, [activeItem, activeLineWords, activeMapForCount, proLineWordCounts, proMode, readTextWords, speechState, totalMapCards, totalProWords, typedWordCount]);
+  }, [activeItem, activeLineWords, activeMapForCount, proLineWordCounts, proMode, readTextWords, speechState, totalMapCards, totalProWords, totalWhiteboardWords, typedWordCount, whiteboardMode, whiteboardWordCounts]);
 
   const wordsPerSecond = 2.5 * Math.max(0.5, speed);
   const lessonTotalSec = Math.max(1, Math.round(lessonTotalWords / wordsPerSecond));
@@ -929,10 +1025,56 @@ export default function CourseReader() {
     window.speechSynthesis.cancel();
     setSpeechState("playing");
 
-    const modeKey = proMode ? "pro" : highlightsMode ? "highlights" : "standard";
+    const modeKey = whiteboardMode ? "whiteboard" : proMode ? "pro" : highlightsMode ? "highlights" : "standard";
     const validResume = resumeFrom && resumeFrom.slideId === current?.id && resumeFrom.modeKey === modeKey
       ? resumeFrom
       : null;
+
+    // 0. Whiteboard Mode: write main points step by step with drawn arrows and marker cursor.
+    if (whiteboardMode && whiteboardItems.length > 0) {
+      const readBoardAt = (idx: number, startWordIdx = 0) => {
+        if (readTokenRef.current !== token) return;
+        if (idx >= whiteboardItems.length) {
+          resumeBookmarkRef.current = null;
+          setSpeechState("idle");
+          setActiveItem(-1);
+          onDone?.();
+          return;
+        }
+        const item = whiteboardItems[idx];
+        resumeBookmarkRef.current = {
+          slideId: current?.id || "",
+          modeKey,
+          entryIdx: idx,
+          sentenceIdx: 0,
+          wordIdx: startWordIdx,
+        };
+        setActiveLineText(item.fullText);
+        setActiveLineKey(`${current?.id || "slide"}-wb-${idx}`);
+        setActiveItem(idx);
+        const words = item.fullText.trim().split(/\s+/).filter(Boolean);
+        const clampedStart = Math.max(0, Math.min(words.length - 1, startWordIdx));
+        const textToSpeak = clampedStart > 0 ? words.slice(clampedStart).join(" ") : item.fullText;
+        if (whiteboardItems[idx + 1]?.fullText) prefetchTts(whiteboardItems[idx + 1].fullText);
+        if (whiteboardItems[idx + 2]?.fullText) prefetchTts(whiteboardItems[idx + 2].fullText);
+        stepTimerRef.current = window.setTimeout(() => {
+          if (readTokenRef.current !== token) return;
+          speakUtteranceWithWordTracking(
+            textToSpeak,
+            token,
+            () => {
+              if (readTokenRef.current !== token) return;
+              stepTimerRef.current = window.setTimeout(() => readBoardAt(idx + 1, 0), 340);
+            },
+            undefined,
+            clampedStart,
+            item.fullText,
+          );
+        }, idx > 0 ? 420 : 120);
+      };
+      readBoardAt(validResume?.entryIdx ?? 0, validResume?.wordIdx ?? 0);
+      return;
+    }
 
     // 1. Read Like a Pro mode: read the entire lesson's headings, lines, key points, tables & graphs.
     if (proMode && slideLines.length > 0) {
@@ -1320,6 +1462,7 @@ export default function CourseReader() {
               const next = !proMode;
               stopReading();
               setHighlightsMode(false);
+              setWhiteboardMode(false);
               setProMode(next);
               if (next) setPendingRead(true);
             }}
@@ -1332,6 +1475,27 @@ export default function CourseReader() {
           >
             <Sparkles className="h-3.5 w-3.5" />
             <span>Pro Mode</span>
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              const next = !whiteboardMode;
+              stopReading();
+              setHighlightsMode(false);
+              setProMode(false);
+              setWhiteboardMode(next);
+              if (next) setPendingRead(true);
+            }}
+            className={`h-8 gap-1.5 rounded-full border px-3 text-xs font-medium transition ${
+              whiteboardMode
+                ? "border-emerald-300/60 bg-emerald-300/20 text-emerald-200 shadow-[0_0_20px_rgba(52,211,153,0.28)]"
+                : "border-white/15 bg-white/5 text-white/75 hover:bg-white/10 hover:text-white"
+            }`}
+            title="Toggle Whiteboard Mode (draw main points & arrows step-by-step)"
+          >
+            <PenTool className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Whiteboard</span>
           </Button>
           <div className="hidden rounded-md border border-white/10 bg-white/5 px-2.5 py-1 font-mono text-xs text-white/70 sm:block">
             {slides.length ? `${String(slideIndex + 1).padStart(2, "0")} / ${String(slides.length).padStart(2, "0")}` : "00 / 00"}
@@ -1356,12 +1520,32 @@ export default function CourseReader() {
             <PopoverContent className="z-[130] max-h-[82vh] w-80 overflow-y-auto space-y-4 p-4" align="end">
               <div className="flex items-center justify-between border-b border-border/50 pb-2">
                 <span className="text-xs font-semibold text-foreground">
-                  {proMode ? "Pro Mode Settings" : highlightsMode ? "Highlights Settings" : "Normal Mode Settings"}
+                  {whiteboardMode ? "Whiteboard Settings" : proMode ? "Pro Mode Settings" : highlightsMode ? "Highlights Settings" : "Normal Mode Settings"}
                 </span>
                 <span className="rounded-full bg-primary/15 px-2 py-0.5 font-mono text-[10px] text-primary">
-                  {proMode ? "Pro Mode" : highlightsMode ? "Highlights" : "Normal"}
+                  {whiteboardMode ? "Whiteboard" : proMode ? "Pro Mode" : highlightsMode ? "Highlights" : "Normal"}
                 </span>
               </div>
+
+              {whiteboardMode && (
+                <div className="space-y-2 border-b border-border/50 pb-3">
+                  <Label className="text-xs font-semibold">Board Surface</Label>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {(["whiteboard", "checkerboard"] as const).map((surf) => (
+                      <Button
+                        key={surf}
+                        type="button"
+                        size="sm"
+                        variant={(courseSettings.whiteboardSurface || "whiteboard") === surf ? "hero" : "outline"}
+                        className="h-7 capitalize text-xs"
+                        onClick={() => setCourseSettingsValue({ ...courseSettings, whiteboardSurface: surf })}
+                      >
+                        {surf}
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
@@ -1569,7 +1753,23 @@ export default function CourseReader() {
       <main className="absolute inset-0 z-10 flex items-center justify-center overflow-hidden px-1 py-2 sm:px-3 sm:py-4 lg:px-4">
         {current ? (
           <div className="relative w-full max-w-[1580px]" style={{ maxWidth: "min(1580px, calc((100vh - 24px) * 1.92))" }}>
-            {proMode ? (
+            {whiteboardMode ? (
+              <WhiteboardView
+                title={currentTopic?.title || current.title}
+                eyebrow={current.eyebrow}
+                items={whiteboardItems}
+                activeIndex={activeItem}
+                typedWordCount={typedWordCount}
+                isPlaying={speechState === "playing"}
+                surface={courseSettings.whiteboardSurface || "whiteboard"}
+                onToggleSurface={() =>
+                  setCourseSettingsValue({
+                    ...courseSettings,
+                    whiteboardSurface: (courseSettings.whiteboardSurface || "whiteboard") === "whiteboard" ? "checkerboard" : "whiteboard",
+                  })
+                }
+              />
+            ) : proMode ? (
               activeProMindmap ? (
                 <>
                   <LessonPresentationSlide
@@ -1718,6 +1918,7 @@ export default function CourseReader() {
                   const next = !highlightsMode;
                   stopReading();
                   setProMode(false);
+                  setWhiteboardMode(false);
                   setHighlightsMode(next);
                   if (next) setPendingRead(true);
                 }}

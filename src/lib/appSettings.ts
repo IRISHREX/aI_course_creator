@@ -16,6 +16,7 @@ export type LessonVisualStyle =
   | "random";
 export type ProTransitionId = "typewriter" | "slide-left" | "slide-right" | "scale-pop";
 export type ProTransitionMode = "auto" | "jumble" | "single";
+export type WhiteboardSurface = "whiteboard" | "checkerboard";
 
 export type AppSettings = {
   profile: {
@@ -59,6 +60,7 @@ export type CourseSettings = {
   proTransitions?: ProTransitionId[];
   proVoiceJumbleEnabled?: boolean;
   proVoicePool?: string[];
+  whiteboardSurface?: WhiteboardSurface;
 };
 
 const APP_SETTINGS_KEY = "signal.admin.settings";
@@ -107,6 +109,7 @@ export const DEFAULT_COURSE_SETTINGS: CourseSettings = {
   proTransitions: ["typewriter", "slide-left", "slide-right", "scale-pop"],
   proVoiceJumbleEnabled: false,
   proVoicePool: ["en-US-AriaNeural", "en-US-GuyNeural"],
+  whiteboardSurface: "whiteboard",
 };
 
 function mergeAppSettings(value: Partial<AppSettings>): AppSettings {

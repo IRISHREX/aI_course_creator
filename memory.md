@@ -210,3 +210,11 @@
   1. Extended `BackgroundMusicControl.tsx` with `inline` and `headless` modes synced via `signal:music-prefs` so music stays mounted on `TopicPage.tsx` and is configurable inside Reading Settings.
   2. Added **Background Graphic** (12 presets + Random + On/Off) and **Word Tracker Sync** (`autoWordSync` + `-1/+1` `wordSyncOffset`) to `TopicPage.tsx` Reading Settings.
   3. Updated `KaraokeReadMode.tsx` with character+punctuation-weighted auto-sync, silence compensation, `ttsInFlightRef` deduplication, and `wordSyncOffset` support in both AI Voice and Browser Voice.
+
+## Memory Entry — Whiteboard & Checkerboard Play Mode
+- **Requester**: sohel
+- **State**: completed
+- **Steps**:
+  1. Added `WhiteboardSurface` (`whiteboard` | `checkerboard`) to `CourseSettings` in `appSettings.ts`.
+  2. Created `WhiteboardView.tsx` to write lesson main points + functions word-by-word with an animated `PenTool` marker cursor, animated SVG drawn arrows connecting sequential points, and a Whiteboard/Checkerboard surface toggle.
+  3. Wired `whiteboardMode` into `CourseReader.tsx` (`whiteboardItems` extraction from lesson content, `startReading` playback + 2-line TTS prefetch, progress tracking, header **Whiteboard** toggle, and Settings surface switcher).
